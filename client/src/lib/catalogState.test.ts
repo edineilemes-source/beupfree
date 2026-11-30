@@ -4,6 +4,7 @@ import { applyFilters, computeCrossFacets, type CatalogProduct } from "./catalog
 import {
   URL_FILTER_KEYS, filtersFromSearch, priceSearch, toggleFilterSearch,
   querySearch, queryFromSearch, clearFiltersSearch, catalogLocation,
+  structuredQuerySearch, clearStructuredQuerySearch,
   catalogRequestParams, localCatalogFilters, catalogScope, catalogPage,
   catalogEmptyState, catalogPriceControls, changeCatalogPrice,
   type CatalogPrice, type CatalogSortMode,
@@ -232,4 +233,49 @@ test("V3 invalid color constraint survives URL/API until explicitly removed",()=
  assert.deepEqual(filtersFromSearch(search).cor,["pretolino"]);
  assert.equal(catalogRequestParams(filtersFromSearch(search),"","relevantes",1,21).get("cor"),"pretolino");
  assert.deepEqual(filtersFromSearch(toggleFilterSearch(search,"cor","pretolino")).cor,[]);
+});
+
+
+test("smart search compiles model/generation/size/color/price into normal catalog URL facets",()=>{
+ const url=structuredQuerySearch("","Tênis Nike Precision 8 Low preto tamanho 40 até R$ 350");
+ const f=filtersFromSearch(url);
+ assert.equal(queryFromSearch(url),"Precision 8 Low");
+ assert.deepEqual(f.marca,["Nike"]);
+ assert.deepEqual(f.cor,["preto"]);
+ assert.deepEqual(f.tamanho,["40"]);
+ assert.deepEqual(f.price,[null,350]);
+ const req=catalogRequestParams(f,queryFromSearch(url),"relevantes",1,21);
+ assert.equal(req.get("q"),"Precision 8 Low");
+ assert.equal(req.get("marca"),"Nike");
+ assert.equal(req.get("cor"),"preto");
+ assert.equal(req.get("tamanho"),"40");
+ assert.equal(req.get("priceMax"),"350");
+ assert.equal(req.has("upAuto"),false);
+});
+test("new smart search removes only previous automatically created filters, preserving manual selections",()=>{
+ const old=structuredQuerySearch("genero=masculino&desconto=Sem+desconto","Nike Precision 8 Low preto tamanho 40");
+ const newer=structuredQuerySearch(old,"Olympikus Corre 4");
+ const f=filtersFromSearch(newer);
+ assert.equal(queryFromSearch(newer),"Corre 4");
+ assert.deepEqual(f.marca,["Olympikus"]);
+ assert.deepEqual(f.cor,[]);assert.deepEqual(f.tamanho,[]);
+ assert.deepEqual(f.genero,["masculino"]);assert.deepEqual(f.desconto,["Sem desconto"]);
+});
+test("manual filter changes override auto-selection; clearing typed search preserves manual filters",()=>{
+ const first=structuredQuerySearch("desconto=Sem+desconto","Nike Precision 8 Low preto tamanho 40 até R$ 350");
+ const manuallyRemoved=toggleFilterSearch(first,"cor","preto");
+ assert.deepEqual(filtersFromSearch(manuallyRemoved).cor,[]);
+ const changed=priceSearch(manuallyRemoved,[null,300]);
+ const cleared=clearStructuredQuerySearch(changed);
+ const f=filtersFromSearch(cleared);
+ assert.equal(queryFromSearch(cleared),"");
+ assert.deepEqual(f.cor,[]);assert.deepEqual(f.marca,[]);assert.deepEqual(f.tamanho,[]);
+ assert.deepEqual(f.price,[null,300]); // manual price survives
+ assert.deepEqual(f.desconto,["Sem desconto"]);
+});
+test("old text-search route and unknown titles remain compatible",()=>{
+ const v=structuredQuerySearch("priceMin=200","Tênis para basquete");
+ assert.equal(queryFromSearch(v),"tenis para basquete");
+ assert.deepEqual(filtersFromSearch(v).price,[200,null]);
+ assert.equal(new URLSearchParams(v).has("upAuto"),false);
 });
