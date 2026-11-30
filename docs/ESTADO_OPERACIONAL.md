@@ -227,3 +227,11 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - GitHub Actions **SUCCESS**: https://github.com/edineilemes-source/beupfree/actions/runs/46527742957 no SHA `e1511ce4e124cefc2e67b7c7f57ba20631338117`, TypeScript, testes unitários completos incluindo fixture histórica Fila, leitura CSV sintética e build.
 - Distribuição do conjunto histórico: 154 nomes Fila, sendo 151 UNRECOGNIZED e 3 REVIEW, sem criação de nomes canônicos ou fusão de produtos. Não extrapolar essa amostra para todas as ofertas atuais.
 - Próxima dependência: avaliação read-only de feeds atuais em ambiente de homologação, ainda não realizada. PR de rascunho #125 aguarda eventual integração autorizada; não há merge.
+
+## Compilador V2.1 — acesso em modo sombra a nomes de feeds armazenados (30/11/2026)
+- Issue #126 (CATALOGO) respondeu a partir do agente no Codespaces: contêiner `beupfree-catalog-pg17-audit`, `products=36366`, `offers=104864`, `catalog_search_products=20604`. Esses dados são contagens, não a nova auditoria.
+- V2.1 implementada isoladamente na branch `feat/uppulse-conhecimento-auditoria-feeds-reais-20261130`: script SQL read-only de nomes brutos AWIN, testes sintéticos e ação GitHub Issues estritamente autorizada `AUDITAR_NOMES`, com limites de linhas/lojas e proteção de credenciais.
+- GitHub Actions SUCCESS na execução `46530956318` no SHA `27f0fdd7a8828e2bd4f5255df445d353a0d3740f`, incluindo unitário, build e bridge. Nenhum teste real de auditoria de nomes executado no banco.
+- Não houve merge, deploy, atualização da ponte residente, migração, criação de Master, escrita em PostgreSQL ou publicação na Hostinger.
+- Ação seguinte: atualização autorizada e única do agente v1.3.8 via instalador, confirmação do STATUS e execução AUDITAR_NOMES em clone auditado. Conservar resultados como hipóteses para expansão versionada da biblioteca V1.
+- Relatório `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
