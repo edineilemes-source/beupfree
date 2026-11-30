@@ -29,3 +29,8 @@
 2. Programar auditoria read-only dos feeds reais no Codespaces via ação restrita ou por fluxo autorizado, evitando uso de shell arbitrário em GitHub Issues e sem tocar no checkout.
 3. Revisar novas famílias/versões com exemplos reais e testes negativos; só depois persistir conhecimento canônico versionado e planejar associação com o Master histórico.
 4. Homologar a V1 da busca com URL/chips e visualização externa na 5013; o sucesso do preview HTTP não substitui navegador.
+
+## Validação final confirmada (30/11/2026)
+- GitHub Actions `46527742957`, commit de implementação `e1511ce4e124cefc2e67b7c7f57ba20631338117`: **SUCCESS**. Validou TypeScript, contratos do compilador, leitura CSV AWIN de fixture, suíte unitária completa (incluindo 154 nomes Fila) e build. Veja https://github.com/edineilemes-source/beupfree/actions/runs/46527742957.
+- Duas execuções intermediárias falharam por assertividade excessiva da primeira versão do teste histórico: 151 dos 154 nomes ficaram UNRECOGNIZED e 3 em REVIEW. O teste foi corrigido para preservar a revisão e jamais confundir essas entradas com família aprovada. A execução final acima aprovou essa correção.
+- Branch V2 permanece **sem merge** e **sem ativação em produção**; leitura de feed real atualizado e homologação visual ainda pendentes.
