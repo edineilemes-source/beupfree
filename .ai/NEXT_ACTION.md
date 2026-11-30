@@ -212,3 +212,12 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 - GitHub Actions **SUCCESS**: https://github.com/edineilemes-source/beupfree/actions/runs/46527742957 no SHA `e1511ce4e124cefc2e67b7c7f57ba20631338117`, TypeScript, testes unitários completos incluindo fixture histórica Fila, leitura CSV sintética e build.
 - Distribuição do conjunto histórico: 154 nomes Fila, sendo 151 UNRECOGNIZED e 3 REVIEW, sem criação de nomes canônicos ou fusão de produtos. Não extrapolar essa amostra para todas as ofertas atuais.
 - Próxima dependência: avaliação read-only de feeds atuais em ambiente de homologação, ainda não realizada. PR de rascunho #125 aguarda eventual integração autorizada; não há merge.
+
+## Compilador V2.1 — auditoria dos feeds AWIN armazenados (30/11/2026)
+- O agente existente (Issue #126) confirmou o clone `beupfree-catalog-pg17-audit`: **36.366** produtos, **104.864** ofertas e **20.604** itens projetados no catálogo. Não representam auditoria de nomes.
+- Nova branch de trabalho `feat/uppulse-conhecimento-auditoria-feeds-reais-20261130`, derivada da V2 `feat/uppulse-compilador-shadow-v2-20261130`. Nenhum merge nem modificação de dados.
+- Implementada auditoria read-only de até 1.200 registros brutos por merchant AWIN e no máximo 12 merchants, transação READ ONLY + rollback, apenas estatísticas e termos para revisão; saída sem nomes completos.
+- Agente v1.3.8 inclui Issue `[UPPULSE-AGENT] AUDITAR_NOMES` estritamente restrita a SHA na branch fixa, clone auditado porta 5436, sem comandos arbitrários; instalador suporta origem fixa para atualização única.
+- GitHub Actions **SUCCESS** na execução https://github.com/edineilemes-source/beupfree/actions/runs/46530956318, commit `27f0fdd7a8828e2bd4f5255df445d353a0d3740f`: TypeScript, teste de transação, bridge allowlist, unit e build.
+- **PENDENTE:** instalar versão atualizada do agente no Codespaces (v1.3.7 não compreende a nova Issue); depois emitir AUDITAR_NOMES usando SHA exato da branch de missão e ler resposta; revisar famílias por amostra, sem fusão de Master.
+- Relatório: `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
