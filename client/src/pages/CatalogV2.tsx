@@ -27,7 +27,7 @@ import CatalogResults from "@/components/CatalogResults";
 import CatalogOrganizer from "@/components/CatalogOrganizer";
 import {
   type CatalogPrice, type CatalogSortMode,
-  filtersFromSearch, queryFromSearch, toggleFilterSearch, priceSearch,
+  filtersFromSearch, queryFromSearch, toggleFilterSearch, priceSearch, clearStructuredQuerySearch,
   clearFiltersSearch, querySearch, catalogLocation, localCatalogFilters,
   catalogRequestParams, catalogEmptyState,
 } from "@/lib/catalogState";
@@ -302,7 +302,7 @@ export default function CatalogV2() {
     [query],
   );
 
-  const clearQuery = () => setLocation(catalogLocation(querySearch(search, "")));
+  const clearQuery = () => setLocation(catalogLocation(clearStructuredQuerySearch(search)));
 
   const { data: pagesData, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<ProductsResponse>({
     queryKey: ["/api/products", COLOR_FILTER_CONTRACT_VERSION, DEMOGRAPHIC_FILTER_VERSION, sortMode, query, filters],
