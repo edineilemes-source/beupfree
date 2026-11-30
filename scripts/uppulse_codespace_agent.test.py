@@ -44,4 +44,56 @@ class BridgeContract(unittest.TestCase):
  def test_explicit_fixed_branch_and_allowed_ports(self):
   self.assertEqual(bridge.BRANCH,"feat/uppulse-missao10-supercatalogo")
   self.assertEqual(bridge.PORTS,{5011,5012,5013,5014,5015})
+ def test_name_audit_requires_exact_sha_and_no_user_commands(self):
+  sha="b"*40
+  self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha})),{"commit":sha})
+  for bad in (
+   "{}",'{"commit":"../workspaces"}',
+   json.dumps({"commit":sha,"sql":"DELETE FROM products"}),
+   json.dumps({"commit":sha,"branch":"main"}),
+   json.dumps({"commit":sha,"maxRows":999999}),
+  ):
+   with self.assertRaises(ValueError):bridge.parse("AUDITAR_NOMES",bad)
+ def test_name_audit_rejects_any_non_audited_database_before_snapshot(self):
+  old=("beupfree-catalog-pg17","127.0.0.1","5435","uppulse_catalog",
+       "postgres","secret",33520,102018)
+  with patch.object(bridge,"catalog_database",return_value=old), \
+       patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):
+    bridge.execute("AUDITAR_NOMES",{"commit":"b"*40})
+   snapshot.assert_not_called()
+ def test_name_audit_only_returns_aggregate_even_when_report_contains_raw_secret(self):
+  from types import SimpleNamespace
+  from pathlib import Path
+  sha="b"*40
+  answer={
+   "status":"AUDIT_COMPLETE","mode":"READ_ONLY_RAW_FEED_SHADOW",
+   "masterWrites":0,"offerWrites":0,"published":0,"sampleOnly":True,
+   "sampledMerchants":1,"inspected":2,"totalStatuses":{
+    "CANDIDATE":1,"PARTIAL":0,"REVIEW":0,"UNRECOGNIZED":1},
+   "merchants":[{
+    "merchant":"Loja Teste","scanned":2,"statuses":{
+     "CANDIDATE":1,"PARTIAL":0,"REVIEW":0,"UNRECOGNIZED":1},
+    "topUnreviewedTerms":[{"value":"kr7","count":1}],
+    "rawSecret":"SHOULD_NOT_APPEAR"
+   }],
+  }
+  def fake_run(argv,**kw):
+   self.assertEqual(argv,["node","--import","tsx","scripts/product-knowledge-db-shadow.ts"])
+   self.assertEqual(kw["env"]["UPPULSE_KNOWLEDGE_SHADOW_READ_ONLY"],"1")
+   self.assertNotIn("DATABASE_URL",kw["env"])
+   return SimpleNamespace(returncode=0,stdout=json.dumps(answer),stderr="")
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17-audit","127.0.0.1","5436",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot",return_value=Path("/tmp/testing-upulse")) as snapshot, \
+   patch.object(bridge,"validate",return_value="PASSED"), \
+   patch.object(bridge,"db_url",return_value="postgresql://secret"), \
+   patch.object(bridge.subprocess,"run",side_effect=fake_run), \
+   patch.object(bridge.shutil,"rmtree"):
+   message=bridge.execute("AUDITAR_NOMES",{"commit":sha})
+   snapshot.assert_called_once_with(sha,bridge.AUDIT_BRANCH)
+   self.assertIn("kr7",message)
+   self.assertNotIn("SHOULD_NOT_APPEAR",message)
+   self.assertNotIn("postgresql://secret",message)
 if __name__=="__main__":unittest.main()
