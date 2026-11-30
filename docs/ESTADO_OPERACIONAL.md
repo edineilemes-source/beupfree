@@ -222,3 +222,8 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - Testes CI iniciais da V2 bem-sucedidos na execução `46527338737`, SHA `957d283c3`; resultado final depende de nova CI após mudanças incrementais. Código existente da V1 da busca preservado e não homologado visualmente em navegador externo.
 - Próximo passo: CI final; read-only shadow em feeds atuais sob perfil seguro Codespaces; revisão de dicionário; somente depois integração de nomes ao fluxo de curadoria, persistência e associação Master.
 - Consulte `docs/relatorios/MISSAO10_COMPILADOR_SHADOW_V2_20261130.md`.
+
+### Confirmação de CI V2 — 30/11/2026
+- GitHub Actions **SUCCESS**: https://github.com/edineilemes-source/beupfree/actions/runs/46527742957 no SHA `e1511ce4e124cefc2e67b7c7f57ba20631338117`, TypeScript, testes unitários completos incluindo fixture histórica Fila, leitura CSV sintética e build.
+- Distribuição do conjunto histórico: 154 nomes Fila, sendo 151 UNRECOGNIZED e 3 REVIEW, sem criação de nomes canônicos ou fusão de produtos. Não extrapolar essa amostra para todas as ofertas atuais.
+- Próxima dependência: avaliação read-only de feeds atuais em ambiente de homologação, ainda não realizada. PR de rascunho #125 aguarda eventual integração autorizada; não há merge.
