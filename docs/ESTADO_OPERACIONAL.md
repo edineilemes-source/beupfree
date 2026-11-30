@@ -235,3 +235,10 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - Não houve merge, deploy, atualização da ponte residente, migração, criação de Master, escrita em PostgreSQL ou publicação na Hostinger.
 - Ação seguinte: atualização autorizada e única do agente v1.3.8 via instalador, confirmação do STATUS e execução AUDITAR_NOMES em clone auditado. Conservar resultados como hipóteses para expansão versionada da biblioteca V1.
 - Relatório `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
+
+## 2026-11-30 — Agente atualizado e Compilador V2.1 auditado em feeds REAIS
+- Instalação de ponte UpPulse v1.3.8 comprovada no Codespaces com `BRIDGE_PREFLIGHT_READY` e `UPPULSE_BRIDGE_READY`; o agente reconhece `AUDITAR_NOMES`. Checkout da branch canônica não foi substituído.
+- GitHub Issue #128: https://github.com/edineilemes-source/beupfree/issues/128 — **SUCCESS** para `READ_ONLY_RAW_FEED_SHADOW` em snapshot SHA `5b09cad50f4ddbdd60382c937830cdf38bcf76e3`. 5 lojas, 6.000 títulos brutos, 85 candidatos, 247 parciais, 67 revisão, 5.601 não reconhecidos.
+- Confirmado pelo executor: `masterWrites=0`, `offerWrites=0`, `published=0`. Nenhum merge, deploy, importação ou escrita em banco foi executado nesta auditoria.
+- A amostra contém itens fora do universo de tênis. Não tratar a taxa de não reconhecidos como acurácia do compilador no catálogo. Próximo gate: amostra somente de tênis confirmados e elegíveis, comparação contextual por marca, revisão das famílias antes de versionar conhecimento.
+- Relatório completo em `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`; PR #127 ainda em rascunho; sem merge.
