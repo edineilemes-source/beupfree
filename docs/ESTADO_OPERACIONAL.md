@@ -214,3 +214,11 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - Implementada primeira etapa da biblioteca canônica versionada de produtos em shared/product-knowledge/vocabulary.ts e compiler.ts: interpretação de nomes da Nike Precision e Olympikus Corre, marca, família, geração, versão Low/Mid, cor, tamanho, gênero e evidência de conflito. A saída CANDIDATE/REVIEW não valida equivalência comercial nem cria Master.
 - Busca do Header passa a converter texto reconhecido em filtros normais da URL (marca, cor, tamanho, priceMax, gênero), com estado upAuto para distinguir seleções automáticas de manuais; limpar a busca não apaga filtros manuais e não mantém restrições escondidas. A vitrine segue com cartões existentes até a homologação da reconciliação entre lojas.
 - Nenhuma alteração no PostgreSQL, feeds AWIN, comércio, preço ou produção. Workflow GitHub Actions #46522663342 SUCCESS para TypeScript, testes unitários, build, desktop/mobile; relatório docs/relatorios/MISSAO10_COMPILADOR_CANONICO_BUSCA_V1_20261130.md. Preview 5013 confirmado pelo agente: Issue #124 SUCCESS HTTP 200, profile basic passou. Teste pelo navegador em URL externa e resultados reais ainda pendentes.
+
+## Continuidade — Compilador de Identidade V2 shadow (30/11/2026)
+- Base de homologação GitHub confirmada: `feat/uppulse-missao10-supercatalogo` em `8d3c07bb3bf3426ca57079128c18b42ddd6d496b`; código V2 em branch isolada `feat/uppulse-compilador-shadow-v2-20261130`.
+- Sem mudança no catálogo ou banco, nenhuma importação, migração, merge, API paga ou deploy. O código V2 examina arquivos AWIN locais existentes em read-only e retorna apenas agregados.
+- Incluído teste com nomes reais históricos Fila do fixture versionado (`v15-real-regression-fixture.json`) sem assumir equivalência entre lojas ou inventar família KR7.
+- Testes CI iniciais da V2 bem-sucedidos na execução `46527338737`, SHA `957d283c3`; resultado final depende de nova CI após mudanças incrementais. Código existente da V1 da busca preservado e não homologado visualmente em navegador externo.
+- Próximo passo: CI final; read-only shadow em feeds atuais sob perfil seguro Codespaces; revisão de dicionário; somente depois integração de nomes ao fluxo de curadoria, persistência e associação Master.
+- Consulte `docs/relatorios/MISSAO10_COMPILADOR_SHADOW_V2_20261130.md`.
