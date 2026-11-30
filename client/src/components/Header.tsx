@@ -11,7 +11,7 @@ import { useAuth } from "@/context/AuthContext";
 import AuthDialog from "@/components/AuthDialog";
 import { PUBLIC_DEMO_MODE } from "@/lib/publicDemo";
 
-import { catalogLocation, querySearch } from "@/lib/catalogState";
+import { catalogLocation, structuredQuerySearch } from "@/lib/catalogState";
 
 const SEARCH_BORDER = "hsl(160 55% 38%)";
 
@@ -53,7 +53,7 @@ export default function Header() {
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     // The URL contains all persistent filters, including either price bound.
-    setLocation(catalogLocation(querySearch(search, searchQuery)));
+    setLocation(catalogLocation(structuredQuerySearch(search, searchQuery)));
   };
 
   return (
