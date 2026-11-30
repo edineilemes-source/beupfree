@@ -40,7 +40,7 @@ function choose(raw: Record<string, string>, keys: string[]) {
   return "";
 }
 
-const stream: Readable = absolute.endsWith(".gz")
+const stream: Readable = absolute.toLowerCase().endsWith(".gz")
   ? openGzipFile(absolute, MAX_FILE_BYTES)
   : createReadStream(absolute);
 const accumulator = new ProductKnowledgeShadow();
@@ -49,6 +49,9 @@ try {
   for await (const {raw} of parseAwinCsv(stream)) {
     // Stop at fixed row budget; do not load the remaining feed into memory.
     if (inspected >= maxRows) break;
+    if (!nameFields.some(key => Object.prototype.hasOwnProperty.call(raw, key))) {
+      throw Error("SHADOW_PRODUCT_NAME_COLUMN_REQUIRED");
+    }
     const productName = choose(raw, nameFields);
     const brand = choose(raw, brandFields);
     const source = choose(raw, merchantFields);
