@@ -38,3 +38,22 @@ Não há terminal remoto exposto ao conector GitHub. O agente antigo (1.3.7) nã
 - CI desta branch: conferir execução da workflow `UpPulse AWIN Name Audit - Read Only` para o SHA do código antes de solicitar instalação.
 - Pendente: instalar agente atualizado, executar `AUDITAR_NOMES` no clone, registrar resultados reais por merchant, revisar manualmente propostas, atualizar vocabulário versionado com regressões e só então planejar eventual uso em Curadoria/Produto Mestre.
 - Não foi publicado deploy de produção nem merge do PR #125 ou desta etapa.
+
+## Execução REAL concluída — Issue #128 (30/11/2026)
+- A instalação do agente v1.3.8 foi confirmada no Codespaces por `BRIDGE_PREFLIGHT_READY` e `UPPULSE_BRIDGE_READY`; usuário executou o instalador seguro, sem troca de branch ou substituição do checkout.
+- Issue https://github.com/edineilemes-source/beupfree/issues/128, commit de análise `5b09cad50f4ddbdd60382c937830cdf38bcf76e3`: **SUCCESS**; `READ_ONLY_RAW_FEED_SHADOW`, `sampleOnly=true`; 5 merchants AWIN, **6.000 nomes brutos armazenados** (1.200 por merchant).
+- Resultados globais: **85 CANDIDATE**, **247 PARTIAL**, **67 REVIEW**, **5.601 UNRECOGNIZED**.
+- Por loja:
+  - Clovis Calçados BR: 0 candidato, 0 parcial, 0 revisão, 1.200 não reconhecidos; termos brutos propostos: chuteira, marinho, rosa, max, court.
+  - Lauri Esporte: 7 candidatos, 62 parciais, 35 revisão, 1.096 não reconhecidos; gel, base, racer, advantage, carina.
+  - Dafiti BR: 0 candidatos, 1 parcial, 27 revisão, 1.172 não reconhecidos; chuteira, corrida, incolor, originals, futsal.
+  - Olympikus BR: 78 candidatos, 182 parciais, 0 revisão, 940 não reconhecidos; eros, jogging, versa, challenger, marte.
+  - Fut Fanatics BR: 0 candidatos, 2 parciais, 5 revisão, 1.193 não reconhecidos; camisa, chuteira, camiseta, futsal, kit.
+- Efeitos auditados e devolvidos pelo agente: `masterWrites=0`, `offerWrites=0`, `published=0`.
+
+### Interpretação e proibição de inferência
+- **93,35% dos nomes foram classificados como UNRECOGNIZED**, em uma amostra *bruta* que contém artigos fora do escopo de tênis. A porcentagem **não representa** a taxa de falha do compilador entre tênis elegíveis, pois só Nike Precision e Olympikus Corre são famílias aprovadas na biblioteca inicial.
+- Termos como `camisa`, `camiseta`, `kit` e `chuteira` mostram contaminação por outras categorias. `marinho`, `rosa` e `incolor` podem ser cores ou qualificadores, não famílias. **Não adicionar essas palavras automaticamente ao dicionário de modelos**.
+- `gel`, `racer`, `advantage`, `carina`, `eros`, `versa`, `challenger`, `marte` e `court` são candidatos estatísticos para revisão de marca, modelo, qualificadores e origem oficial; não foram confirmados como famílias.
+- O próximo desenvolvimento deve auditar apenas `catalog_search_products` com `universe='SNEAKER_CONFIRMED'`, `catalog_state='CATALOG_ELIGIBLE'` e `available=true` em amostra limitada por loja (ou cruzar os registros brutos com uma identidade elegível inequívoca), e extrair **pares/trios de termos contextualizados por marca** para distinguir nome da família, geração, cor e versão. Continuar somente leitura; sem GTIN/SKU ou Master automáticos.
+- O relatório da Issue contém apenas agregados, nenhum título integral, preço, URL de afiliado ou segredo. Foi comprovado retorno do agente e preservação dos registros; não houve deploy.
