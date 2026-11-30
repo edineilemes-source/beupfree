@@ -1,5 +1,6 @@
 import {demographicSelection, demographicId} from "@shared/demographicTaxonomy";
 import {colorSelection} from "@shared/colorTaxonomy";
+import {interpretProductSearch} from "@shared/product-knowledge/compiler";
 import {
   type CatalogFilters,
   type MultiFilterKey,
@@ -57,6 +58,7 @@ export function toggleFilterSearch(search: string, key: MultiFilterKey, value: s
   const next = values.includes(value) ? values.filter(item => item !== value) : [...values, value];
   const canonical = key === "genero" || key === "idade" ? demographicSelection(key,next) : key === "cor" ? next.sort() : next;
   const paramKey = key === "loja" ? "merchant" : key;
+  forgetAutomaticFilter(params,paramKey);
   if (canonical.length) params.set(paramKey, canonical.join(","));
   else params.delete(paramKey);
   return params.toString();
@@ -64,6 +66,7 @@ export function toggleFilterSearch(search: string, key: MultiFilterKey, value: s
 
 export function priceSearch(search: string, price: CatalogPrice | null): string {
   const params = new URLSearchParams(search);
+  forgetAutomaticFilter(params,"priceMax");
   for (const [index, key] of ["priceMin", "priceMax"].entries()) {
     const value = price?.[index];
     if (value != null && Number.isFinite(value) && value >= 0) params.set(key, String(value));
@@ -74,8 +77,62 @@ export function priceSearch(search: string, price: CatalogPrice | null): string 
 
 export function clearFiltersSearch(search: string): string {
   const params = new URLSearchParams(priceSearch(search, null));
+  params.delete("upAuto");
   URL_FILTER_KEYS.forEach(key => params.delete(key === "loja" ? "merchant" : key));
   return params.toString();
+}
+
+// Tracks only filters automatically inferred from the previous search. This is
+// URL state, not a second hidden catalog query or a persisted customer profile.
+const AUTO_KEYS = new Set(["marca","cor","tamanho","genero","priceMax"]);
+function forgetAutomaticFilter(params:URLSearchParams,key:string) {
+ const keys=(params.get("upAuto")??"").split(",").filter(k=>AUTO_KEYS.has(k)&&k!==key);
+ if(keys.length)params.set("upAuto",[...new Set(keys)].join(","));
+ else params.delete("upAuto");
+}
+function removeOldAutomaticFilters(params:URLSearchParams){
+ const old=(params.get("upAuto")??"").split(",").filter(k=>AUTO_KEYS.has(k));
+ for(const key of old)params.delete(key);
+ params.delete("upAuto");
+}
+
+/**
+ * New front-door search: parse only reviewed, unambiguous lexemes.
+ * The remaining free text searches the index, while recognized dimensions
+ * appear as regular removable filter chips.
+ * No SKU / Master merge is performed.
+ */
+export function structuredQuerySearch(search:string,raw:string):string{
+ const params=new URLSearchParams(search);
+ removeOldAutomaticFilters(params);
+ const input=raw.trim();
+ if(!input){
+  params.delete("busca");params.delete("q");return params.toString();
+ }
+ const parsed=interpretProductSearch(input);
+ if(parsed.queryText)params.set("busca",parsed.queryText);
+ else params.delete("busca");
+ params.delete("q");
+ const used:string[]=[];
+ for(const [key,value] of Object.entries(parsed.filters)){
+  if(!AUTO_KEYS.has(key))continue;
+  // The newly typed search explicitly overrides this dimension, while other
+  // manually selected dimensions are preserved.
+  if(key==="priceMax"){
+   if(typeof value==="number"){params.set(key,String(value));used.push(key)}
+  }else if(typeof value==="string"){
+   params.set(key,value);used.push(key);
+  }
+ }
+ if(used.length)params.set("upAuto",used.join(","));
+ return params.toString();
+}
+/** Clearing the search removes its own automatic filters, not manual choices. */
+export function clearStructuredQuerySearch(search:string):string{
+ const params=new URLSearchParams(search);
+ removeOldAutomaticFilters(params);
+ params.delete("busca");params.delete("q");
+ return params.toString();
 }
 
 export function querySearch(search: string, query: string): string {
