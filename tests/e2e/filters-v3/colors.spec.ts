@@ -86,3 +86,25 @@ test("vitrine abre com todos os grupos de filtro fechados, permite abrir Cor e T
  await expect(page.getByTestId('chip-cor-azul')).toBeVisible();
  await expect(page.getByTestId('chip-tamanho-40')).toBeVisible();
 });
+
+
+test("busca compilada gera filtros selecionados e conserva alterações manuais",async({page})=>{
+ await mockCatalog(page,true);
+ await page.goto('/catalogo');
+ await page.getByTestId('input-search').fill('Tênis Nike Precision 8 Low preto tamanho 40 até R$ 350');
+ await page.getByTestId('button-search').click();
+ await expect.poll(()=>new URL(page.url()).searchParams.get('busca')).toBe('Precision 8 Low');
+ await expect.poll(()=>new URL(page.url()).searchParams.get('marca')).toBe('Nike');
+ await expect.poll(()=>new URL(page.url()).searchParams.get('cor')).toBe('preto');
+ await expect.poll(()=>new URL(page.url()).searchParams.get('tamanho')).toBe('40');
+ await expect.poll(()=>new URL(page.url()).searchParams.get('priceMax')).toBe('350');
+ await expect(page.getByTestId('section-cor')).toHaveAttribute('aria-expanded','false');
+ await expect(page.getByTestId('section-tamanho')).toHaveAttribute('aria-expanded','false');
+ await expect(page.getByTestId('chip-cor-preto')).toBeVisible();
+ await expect(page.getByTestId('chip-tamanho-40')).toBeVisible();
+ await page.getByTestId('chip-cor-preto').click();
+ await expect.poll(()=>new URL(page.url()).searchParams.has('cor')).toBe(false);
+ await page.reload();
+ await expect(page.getByTestId('chip-tamanho-40')).toBeVisible();
+ await expect(page.getByTestId('section-tamanho')).toHaveAttribute('aria-expanded','false');
+});
