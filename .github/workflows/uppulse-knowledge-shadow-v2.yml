@@ -4,7 +4,7 @@ on:
     branches: [feat/uppulse-compilador-shadow-v2-20261130]
     paths:
       - 'shared/product-knowledge/**'
-      - 'scripts/product-knowledge-shadow.ts'
+      - 'scripts/product-knowledge-shadow*.ts'
       - 'server/integrations/awin/csv.ts'
       - 'server/integrations/awin/input.ts'
       - 'package.json'
