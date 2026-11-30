@@ -198,3 +198,17 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 1. Código da V1 no branch feat/uppulse-compilador-canonico-busca-v1-20261130: dicionário de marcas/famílias e normalização candidata sem fusão do Master. TypeScript, testes unitários, build e Playwright aprovados em GitHub Actions #46522663342; snapshot 5013 ativado com HTTP 200 pelo agente (Issue #124); conferir URL pública e navegação.
 2. Testar na vitrine: buscar "Nike Precision 8 Low preto tamanho 40 até R$ 350", visualizar chips de marca/cor/tamanho/preço, remover um chip e confirmar ausência de restrição textual escondida; testar consulta "Nike Precision 8" e comparação de gerações.
 3. Etapa V2: avaliar nomes de produtos reais dos feeds em modo read-only/shadow, expandir vocabulário com evidência, planejar índice de conhecimento versionado e associação validada com Produto Mestre histórico. Não gravar vínculo cross-store por assinatura textual; não executar migração sem backup/autorizações.
+
+## Continuidade — Compilador V2, auditoria shadow de nomes (30/11/2026)
+- Branch independente `feat/uppulse-compilador-shadow-v2-20261130`, derivada da homologação em `8d3c07bb3bf3426ca57079128c18b42ddd6d496b`. Sem merge na branch de homologação.
+- Implementado leitor incremental de CSV/CSV.GZ AWIN em modo somente leitura com resumo agregador e vocabulário V1, análise de conflitos, termos residuais e assinaturas repetidas sem indicar mesma identidade. Código em `shared/product-knowledge/shadow.ts` e `scripts/product-knowledge-shadow.ts`.
+- Teste de 154 nomes Fila históricos versionados como fixture (13 foco + 141 concorrência) reforça que a biblioteca V1 não possui família Fila revisada; `KR7` não é aprovado automaticamente.
+- Banco, importador, Produto Mestre, Curadoria, preços, catálogo, preview 5013 e produção não foram modificados.
+- Primeiro CI do shadow foi SUCCESS em `957d283c3`; reconferir CI para SHA final antes de declarar testes completos.
+- Próxima ação: análise realmente read-only de arquivo de feed no Codespaces com execução autorizada; relatório de hipóteses e revisão humana das famílias/gerações/versões; integrar com Master só depois de evidência e backup. Homologação visual da busca V1 continua pendente.
+- Relatório: `docs/relatorios/MISSAO10_COMPILADOR_SHADOW_V2_20261130.md`.
+
+### Confirmação de CI V2 — 30/11/2026
+- GitHub Actions **SUCCESS**: https://github.com/edineilemes-source/beupfree/actions/runs/46527742957 no SHA `e1511ce4e124cefc2e67b7c7f57ba20631338117`, TypeScript, testes unitários completos incluindo fixture histórica Fila, leitura CSV sintética e build.
+- Distribuição do conjunto histórico: 154 nomes Fila, sendo 151 UNRECOGNIZED e 3 REVIEW, sem criação de nomes canônicos ou fusão de produtos. Não extrapolar essa amostra para todas as ofertas atuais.
+- Próxima dependência: avaliação read-only de feeds atuais em ambiente de homologação, ainda não realizada. PR de rascunho #125 aguarda eventual integração autorizada; não há merge.
