@@ -227,3 +227,18 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - GitHub Actions **SUCCESS**: https://github.com/edineilemes-source/beupfree/actions/runs/46527742957 no SHA `e1511ce4e124cefc2e67b7c7f57ba20631338117`, TypeScript, testes unitários completos incluindo fixture histórica Fila, leitura CSV sintética e build.
 - Distribuição do conjunto histórico: 154 nomes Fila, sendo 151 UNRECOGNIZED e 3 REVIEW, sem criação de nomes canônicos ou fusão de produtos. Não extrapolar essa amostra para todas as ofertas atuais.
 - Próxima dependência: avaliação read-only de feeds atuais em ambiente de homologação, ainda não realizada. PR de rascunho #125 aguarda eventual integração autorizada; não há merge.
+
+## Compilador V2.1 — acesso em modo sombra a nomes de feeds armazenados (30/11/2026)
+- Issue #126 (CATALOGO) respondeu a partir do agente no Codespaces: contêiner `beupfree-catalog-pg17-audit`, `products=36366`, `offers=104864`, `catalog_search_products=20604`. Esses dados são contagens, não a nova auditoria.
+- V2.1 implementada isoladamente na branch `feat/uppulse-conhecimento-auditoria-feeds-reais-20261130`: script SQL read-only de nomes brutos AWIN, testes sintéticos e ação GitHub Issues estritamente autorizada `AUDITAR_NOMES`, com limites de linhas/lojas e proteção de credenciais.
+- GitHub Actions SUCCESS na execução `46530956318` no SHA `27f0fdd7a8828e2bd4f5255df445d353a0d3740f`, incluindo unitário, build e bridge. Nenhum teste real de auditoria de nomes executado no banco.
+- Não houve merge, deploy, atualização da ponte residente, migração, criação de Master, escrita em PostgreSQL ou publicação na Hostinger.
+- Ação seguinte: atualização autorizada e única do agente v1.3.8 via instalador, confirmação do STATUS e execução AUDITAR_NOMES em clone auditado. Conservar resultados como hipóteses para expansão versionada da biblioteca V1.
+- Relatório `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
+
+## 2026-11-30 — Agente atualizado e Compilador V2.1 auditado em feeds REAIS
+- Instalação de ponte UpPulse v1.3.8 comprovada no Codespaces com `BRIDGE_PREFLIGHT_READY` e `UPPULSE_BRIDGE_READY`; o agente reconhece `AUDITAR_NOMES`. Checkout da branch canônica não foi substituído.
+- GitHub Issue #128: https://github.com/edineilemes-source/beupfree/issues/128 — **SUCCESS** para `READ_ONLY_RAW_FEED_SHADOW` em snapshot SHA `5b09cad50f4ddbdd60382c937830cdf38bcf76e3`. 5 lojas, 6.000 títulos brutos, 85 candidatos, 247 parciais, 67 revisão, 5.601 não reconhecidos.
+- Confirmado pelo executor: `masterWrites=0`, `offerWrites=0`, `published=0`. Nenhum merge, deploy, importação ou escrita em banco foi executado nesta auditoria.
+- A amostra contém itens fora do universo de tênis. Não tratar a taxa de não reconhecidos como acurácia do compilador no catálogo. Próximo gate: amostra somente de tênis confirmados e elegíveis, comparação contextual por marca, revisão das famílias antes de versionar conhecimento.
+- Relatório completo em `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`; PR #127 ainda em rascunho; sem merge.

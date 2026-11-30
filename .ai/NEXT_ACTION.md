@@ -212,3 +212,20 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 - GitHub Actions **SUCCESS**: https://github.com/edineilemes-source/beupfree/actions/runs/46527742957 no SHA `e1511ce4e124cefc2e67b7c7f57ba20631338117`, TypeScript, testes unitários completos incluindo fixture histórica Fila, leitura CSV sintética e build.
 - Distribuição do conjunto histórico: 154 nomes Fila, sendo 151 UNRECOGNIZED e 3 REVIEW, sem criação de nomes canônicos ou fusão de produtos. Não extrapolar essa amostra para todas as ofertas atuais.
 - Próxima dependência: avaliação read-only de feeds atuais em ambiente de homologação, ainda não realizada. PR de rascunho #125 aguarda eventual integração autorizada; não há merge.
+
+## Compilador V2.1 — auditoria dos feeds AWIN armazenados (30/11/2026)
+- O agente existente (Issue #126) confirmou o clone `beupfree-catalog-pg17-audit`: **36.366** produtos, **104.864** ofertas e **20.604** itens projetados no catálogo. Não representam auditoria de nomes.
+- Nova branch de trabalho `feat/uppulse-conhecimento-auditoria-feeds-reais-20261130`, derivada da V2 `feat/uppulse-compilador-shadow-v2-20261130`. Nenhum merge nem modificação de dados.
+- Implementada auditoria read-only de até 1.200 registros brutos por merchant AWIN e no máximo 12 merchants, transação READ ONLY + rollback, apenas estatísticas e termos para revisão; saída sem nomes completos.
+- Agente v1.3.8 inclui Issue `[UPPULSE-AGENT] AUDITAR_NOMES` estritamente restrita a SHA na branch fixa, clone auditado porta 5436, sem comandos arbitrários; instalador suporta origem fixa para atualização única.
+- GitHub Actions **SUCCESS** na execução https://github.com/edineilemes-source/beupfree/actions/runs/46530956318, commit `27f0fdd7a8828e2bd4f5255df445d353a0d3740f`: TypeScript, teste de transação, bridge allowlist, unit e build.
+- **PENDENTE:** instalar versão atualizada do agente no Codespaces (v1.3.7 não compreende a nova Issue); depois emitir AUDITAR_NOMES usando SHA exato da branch de missão e ler resposta; revisar famílias por amostra, sem fusão de Master.
+- Relatório: `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
+
+## Status da auditoria real — issue #128 concluída (30/11/2026)
+- Ponte v1.3.8 instalada pelo usuário e **AUDITAR_NOMES respondeu SUCCESS**, no SHA `5b09cad50f4ddbdd60382c937830cdf38bcf76e3`; evidência: https://github.com/edineilemes-source/beupfree/issues/128 .
+- Foram inspecionados **6.000 nomes brutos AWIN armazenados** (5 lojas x 1.200): `CANDIDATE=85`, `PARTIAL=247`, `REVIEW=67`, `UNRECOGNIZED=5601`; `masterWrites=0`, `offerWrites=0`, `published=0`.
+- O resultado inclui itens que não são tênis (camisas, chuteiras e kits). A taxa de 93,35% de UNRECOGNIZED **não** é uma avaliação de precisão entre tênis elegíveis.
+- Nova ação recomendada: analisar apenas itens com `universe=SNEAKER_CONFIRMED`, `catalog_state=CATALOG_ELIGIBLE`, `available=true` usando projeção read-only, limites por loja, termos contextualizados por marca e testes negativos; não adicionar família automaticamente.
+- Propostas para revisão: Olympikus Eros, Versa, Challenger, Marte, Jogging; demais marcas Gel, Advantage, Carina, Racer e Court. Nomes de cor/categoria não são modelos por padrão.
+- Relatório atualizado: `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
