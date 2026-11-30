@@ -1,0 +1,30 @@
+name: UpPulse Canonical Product Compiler
+on:
+  push:
+    branches: [feat/uppulse-compilador-canonico-busca-v1-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile-and-search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: TypeScript
+        run: npm run check
+      - name: Compiler and search contracts
+        run: node --import tsx --test shared/product-knowledge/compiler.test.ts client/src/lib/catalogState.test.ts
+      - name: Full unit suite
+        run: npm run test:unit
+      - name: Build
+        run: npm run build
+      - name: Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Smart search in browser desktop and mobile
+        run: npx playwright test --config=playwright.filters-v3.config.ts --grep="busca compilada gera filtros selecionados"
