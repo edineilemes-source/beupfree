@@ -207,3 +207,8 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 - Primeiro CI do shadow foi SUCCESS em `957d283c3`; reconferir CI para SHA final antes de declarar testes completos.
 - Próxima ação: análise realmente read-only de arquivo de feed no Codespaces com execução autorizada; relatório de hipóteses e revisão humana das famílias/gerações/versões; integrar com Master só depois de evidência e backup. Homologação visual da busca V1 continua pendente.
 - Relatório: `docs/relatorios/MISSAO10_COMPILADOR_SHADOW_V2_20261130.md`.
+
+### Confirmação de CI V2 — 30/11/2026
+- GitHub Actions **SUCCESS**: https://github.com/edineilemes-source/beupfree/actions/runs/46527742957 no SHA `e1511ce4e124cefc2e67b7c7f57ba20631338117`, TypeScript, testes unitários completos incluindo fixture histórica Fila, leitura CSV sintética e build.
+- Distribuição do conjunto histórico: 154 nomes Fila, sendo 151 UNRECOGNIZED e 3 REVIEW, sem criação de nomes canônicos ou fusão de produtos. Não extrapolar essa amostra para todas as ofertas atuais.
+- Próxima dependência: avaliação read-only de feeds atuais em ambiente de homologação, ainda não realizada. PR de rascunho #125 aguarda eventual integração autorizada; não há merge.
