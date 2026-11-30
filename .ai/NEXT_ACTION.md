@@ -221,3 +221,11 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 - GitHub Actions **SUCCESS** na execução https://github.com/edineilemes-source/beupfree/actions/runs/46530956318, commit `27f0fdd7a8828e2bd4f5255df445d353a0d3740f`: TypeScript, teste de transação, bridge allowlist, unit e build.
 - **PENDENTE:** instalar versão atualizada do agente no Codespaces (v1.3.7 não compreende a nova Issue); depois emitir AUDITAR_NOMES usando SHA exato da branch de missão e ler resposta; revisar famílias por amostra, sem fusão de Master.
 - Relatório: `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
+
+## Status da auditoria real — issue #128 concluída (30/11/2026)
+- Ponte v1.3.8 instalada pelo usuário e **AUDITAR_NOMES respondeu SUCCESS**, no SHA `5b09cad50f4ddbdd60382c937830cdf38bcf76e3`; evidência: https://github.com/edineilemes-source/beupfree/issues/128 .
+- Foram inspecionados **6.000 nomes brutos AWIN armazenados** (5 lojas x 1.200): `CANDIDATE=85`, `PARTIAL=247`, `REVIEW=67`, `UNRECOGNIZED=5601`; `masterWrites=0`, `offerWrites=0`, `published=0`.
+- O resultado inclui itens que não são tênis (camisas, chuteiras e kits). A taxa de 93,35% de UNRECOGNIZED **não** é uma avaliação de precisão entre tênis elegíveis.
+- Nova ação recomendada: analisar apenas itens com `universe=SNEAKER_CONFIRMED`, `catalog_state=CATALOG_ELIGIBLE`, `available=true` usando projeção read-only, limites por loja, termos contextualizados por marca e testes negativos; não adicionar família automaticamente.
+- Propostas para revisão: Olympikus Eros, Versa, Challenger, Marte, Jogging; demais marcas Gel, Advantage, Carina, Racer e Court. Nomes de cor/categoria não são modelos por padrão.
+- Relatório atualizado: `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
