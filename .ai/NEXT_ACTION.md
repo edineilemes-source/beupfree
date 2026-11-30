@@ -193,3 +193,8 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 1. **Concluído:** Issue #122 confirmou HTTP 200 e profile basic na porta 5013 para o SHA `b24bb62ca5af3206236fc89f67fe9ce7281f2f70`. Abertura pública ainda requer inspeção no navegador.
 2. Abrir pela aba PORTAS do Codespaces e verificar que cada grupo de filtro inicia fechado, incluindo Cor/Tamanho; clicar para expandir individualmente; validar seleções e preços/ordenação inalterados. Browser externo ainda pode exigir verificação do forwarding.
 3. Se desejar aumentar timeout, titular define até 240 min em https://github.com/settings/codespaces; sugeridos 120 min e atenção a custos. **Não recriar o Codespace antigo nem automatizar keepalive**; não há confirmação de mudança de timeout no Codespace existente.
+
+## Compilador de nomes canônicos — continuação prioritária
+1. Código da V1 no branch feat/uppulse-compilador-canonico-busca-v1-20261130: dicionário de marcas/famílias e normalização candidata sem fusão do Master. TypeScript, testes unitários, build e Playwright aprovados em GitHub Actions #46522663342; publicar snapshot na 5013 e conferir URL pública.
+2. Testar na vitrine: buscar "Nike Precision 8 Low preto tamanho 40 até R$ 350", visualizar chips de marca/cor/tamanho/preço, remover um chip e confirmar ausência de restrição textual escondida; testar consulta "Nike Precision 8" e comparação de gerações.
+3. Etapa V2: avaliar nomes de produtos reais dos feeds em modo read-only/shadow, expandir vocabulário com evidência, planejar índice de conhecimento versionado e associação validada com Produto Mestre histórico. Não gravar vínculo cross-store por assinatura textual; não executar migração sem backup/autorizações.
