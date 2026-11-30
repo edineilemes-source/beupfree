@@ -20,7 +20,10 @@ test("V2 reads the historic Fila cross-store cohort as evidence, without inventi
   assert.equal(result.scanned, 154);
   assert.equal(result.recognizedBrands.find(entry => entry.brand === "Fila")?.count, 154);
   assert.equal(result.candidateSignatures, 0);
-  assert.equal(result.statuses.UNRECOGNIZED, 154);
+  assert.equal(result.statuses.CANDIDATE, 0);
+  assert.equal(result.statuses.PARTIAL, 0);
+  assert.equal(result.statuses.UNRECOGNIZED + result.statuses.REVIEW, 154);
+  assert.ok(result.statuses.REVIEW > 0, "Ambiguous catalog text must stay in REVIEW");
   assert.ok(result.unreviewedTokenHypotheses.some(entry => entry.value === "kr7"));
   assert.equal(result.multiSourceSignatureObservations, 0);
   assert.equal(result.proofOfSameProduct, false);
