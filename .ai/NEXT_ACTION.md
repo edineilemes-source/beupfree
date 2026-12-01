@@ -245,3 +245,7 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 - Rodar e confirmar CI para SHA da implementação final; atualizar regressões legadas que pressupunham `Futebol` agregado ou `Corrida` isolada (atualizadas).
 - Após CI: PR rascunho sobre #129, eventual preview isolado e auditoria READ ONLY do catálogo com cobertura por modalidade/loja/marca. Não ligar exclusão de marcas, não migrar ou excluir dados. Modelo `FOOTBALL` antigo pode não provar superfície Campo, sujeito a auditoria.
 - Documentação: `docs/relatorios/MISSAO10_CURADORIA_37_MARCAS_21_ESPORTES_20261130.md`.
+
+### Gate técnico aprovado — 37 marcas / 21 esportes (30/11/2026)
+- **CI verde**: https://github.com/edineilemes-source/beupfree/actions/runs/46549026867, SHA `ea335c78d062c6733e6f671d09602107e560473c`; TypeScript, contratos, unitários e build. PR #130 em rascunho sobre #129: https://github.com/edineilemes-source/beupfree/pull/130 .
+- Pendente antes de integrar ou publicar: revisão visual do filtro de 21 opções em preview; auditoria no banco para coverage por modalidade (sobretudo Campo/Society/Futsal); avaliação reversível da seleção de 37 marcas sobre produtos elegíveis. Não executar migração, merge ou publicação implicitamente.
