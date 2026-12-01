@@ -249,3 +249,8 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 ### Gate técnico aprovado — 37 marcas / 21 esportes (30/11/2026)
 - **CI verde**: https://github.com/edineilemes-source/beupfree/actions/runs/46549026867, SHA `ea335c78d062c6733e6f671d09602107e560473c`; TypeScript, contratos, unitários e build. PR #130 em rascunho sobre #129: https://github.com/edineilemes-source/beupfree/pull/130 .
 - Pendente antes de integrar ou publicar: revisão visual do filtro de 21 opções em preview; auditoria no banco para coverage por modalidade (sobretudo Campo/Society/Futsal); avaliação reversível da seleção de 37 marcas sobre produtos elegíveis. Não executar migração, merge ou publicação implicitamente.
+
+### Próxima ação imediata: testar UI 37 marcas / 21 esportes em 5015 (2026-12-01)
+- CI verde de agente/launcher/TypeScript/unit/build: https://github.com/edineilemes-source/beupfree/actions/runs/46751954618, SHA `aee41629286f17a67c53efbf8fbda71c1ba9da4d`.
+- Para iniciar: no Codespaces (checkout atual preservado) executar uma vez `cd /workspaces/uppulse-homologacao/missao9/codigo && git fetch --no-tags origin feat/uppulse-37-marcas-21-esportes-20261130 && git show FETCH_HEAD:scripts/uppulse_preview_37_21_start.sh | bash`. O launcher atualiza o agente restrito e cria Issue PREVIEW na porta 5015; depois consultar GitHub Issue e abrir PORTS 5015 (não 5013).
+- **Preview ainda não executado** no Codespaces nesta missão; não confundir CI com homologação em navegador. Não modificar preços, Master, Curadoria ou dados do clone. Depois de teste visual, auditoria da classificação real para Campo/Society/Futsal e marcas.
