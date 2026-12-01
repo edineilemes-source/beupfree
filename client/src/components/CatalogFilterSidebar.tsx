@@ -1,3 +1,4 @@
+import {SPORT_FILTER_OPTIONS} from "@shared/product-knowledge/sports-taxonomy";
 import {demographicLabel, demographicSelection} from "@shared/demographicTaxonomy";
 import { useState } from "react";
 import {
@@ -127,6 +128,9 @@ export default function CatalogFilterSidebar({
 }: Props) {
   const [showAllBrands, setShowAllBrands] = useState(false);
   const [brandQuery, setBrandQuery] = useState("");
+  const sports=SPORT_FILTER_OPTIONS.map(label=>({
+    label,count:facets.modalidades.find(x=>x.label===label)?.count??0,
+  }));
 
   const priceMin = facets.priceMin;
   const priceMax = facets.priceMax || 1;
@@ -486,10 +490,10 @@ export default function CatalogFilterSidebar({
         )}
 
         {/* Tipo de Uso */}
-        {facets.modalidades.length > 0 && (
-          <Section title="Tipo de Uso">
+        {sports.length > 0 && (
+          <Section title="Esportes">
             <div className="space-y-0.5">
-              {facets.modalidades.map((m) => (
+              {sports.map((m) => (
                 <CheckRow
                   key={m.label}
                   label={m.label}
