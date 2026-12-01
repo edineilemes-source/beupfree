@@ -178,6 +178,8 @@ def serve(sha,port,profile="basic",branch=BRANCH):
   env["PGOPTIONS"]="-c default_transaction_read_only=on"
   env["UPPULSE_CURATOR_TEST_NO_AUTH"]="false"
   env["UPPULSE_CURATOR_AUTO_PUBLISH"]="false"
+  env["UPPULSE_PREVIEW_BRAND_POLICY_ONLY"]="true"
+  env["VITE_UPPULSE_37_PREVIEW"]="true"
  env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
  with (S/("preview-"+str(port)+".log")).open("a") as log:
   proc=subprocess.Popen(["npm","run","dev"],cwd=path,env=env,
