@@ -32,3 +32,33 @@ test("V3 facets unnest deduplicated family IDs, never parse raw, gate version",a
  await assert.rejects(repo.listProducts({colors:["pretolino"],page:1,pageSize:21,sort:"recommended"}),/INVALID_COLOR_FAMILY/);
  assert.equal(calls.length,1);
 });
+
+test("preview brand gate scopes products, total and every dimension facet before pagination",async()=>{
+ const calls:{sql:string;params:unknown[]}[]=[];
+ const db:any={async query(sql:string,params:unknown[]=[]){
+  calls.push({sql,params});
+  if(sql.includes("count(*)::int total"))return {rows:[{total:3}]};
+  if(sql.includes("jsonb_build_object"))return {rows:[{facets:{}}]};
+  return {rows:[]};
+ }};
+ const repo=new PgCatalogSearchProjectionRepository(db);
+ await repo.listProducts({selectedBrandsOnly:true,page:1,pageSize:21,sort:"recommended"});
+ await repo.countProducts({selectedBrandsOnly:true,brands:["Olimpikus"]});
+ await repo.getFacets({selectedBrandsOnly:true,brands:["Nike"],activities:["FUTSAL"]});
+ assert.equal(calls.length,3);
+ for(const item of calls){
+  assert.match(item.sql,/lower\(btrim\(c\.brand_raw\)\) = ANY/);
+  assert.ok(item.params.some(p=>Array.isArray(p)&&p.includes("nike")&&p.includes("olympikus")));
+  assert.doesNotMatch(item.sql,/INSERT INTO|UPDATE |DELETE FROM/i);
+ }
+ assert.ok(calls[1].params.some(p=>Array.isArray(p)&&p.includes("olympikus")&&p.includes("olimpikus")));
+ const facetQuery=calls[2].sql;
+ assert.ok((facetQuery.match(/lower\(btrim\(c\.brand_raw\)\) = ANY/g)??[]).length>=10,
+   "every facet dimension must honor the 37-brand preview scope");
+ await repo.listProducts({selectedBrandsOnly:true,brands:["D'Six"],page:1,pageSize:21,sort:"recommended"});
+ assert.match(calls[3].sql,/AND false/);
+ const legacyCalls=calls.length;
+ await repo.listProducts({brands:["Nike"],page:1,pageSize:21,sort:"recommended"});
+ assert.ok(!calls[legacyCalls].sql.includes("lower(btrim(c.brand_raw))"));
+ assert.match(calls[legacyCalls].sql,/brand_normalized = ANY/);
+});
