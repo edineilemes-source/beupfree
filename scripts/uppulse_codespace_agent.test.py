@@ -44,6 +44,35 @@ class BridgeContract(unittest.TestCase):
  def test_explicit_fixed_branch_and_allowed_ports(self):
   self.assertEqual(bridge.BRANCH,"feat/uppulse-missao10-supercatalogo")
   self.assertEqual(bridge.PORTS,{5011,5012,5013,5014,5015})
+ def test_preview_37_is_branch_pinned_sha_and_only_port_5015(self):
+  sha="b"*40
+  correct={"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5015,"profile":"basic"}
+  self.assertEqual(bridge.parse("PREVIEW",json.dumps(correct)),correct)
+  for malicious in [
+   {"commit":sha,"branch":"main","port":5015},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5013},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5011},
+   {"commit":sha,"branch":bridge.AUDIT_BRANCH,"port":5015},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5015,"command":"git reset --hard"},
+   {"commit":"not-sha","branch":bridge.PREVIEW_37_BRANCH,"port":5015},
+  ]:
+   with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(malicious))
+  self.assertEqual(bridge.parse("PREVIEW",json.dumps({"commit":sha,"port":5011})),{"commit":sha,"port":5011})
+  with self.assertRaises(ValueError):
+   bridge.snapshot(sha,"main")
+ def test_preview_37_calls_isolated_snapshot_with_pinned_branch(self):
+  from pathlib import Path
+  sha="b"*40
+  fake=Path("/tmp/up-pinned-preview-37-test")
+  with patch.object(bridge,"own",return_value=None), \
+   patch.object(bridge,"cmd",return_value=""), \
+   patch.object(bridge,"snapshot",return_value=fake) as snapshot, \
+   patch.object(bridge,"validate",side_effect=RuntimeError("TEST_FAILS")), \
+   patch.object(bridge.shutil,"rmtree") as rm:
+   with self.assertRaisesRegex(RuntimeError,"TEST_FAILS"):
+    bridge.serve(sha,5015,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_called_once_with(sha,bridge.PREVIEW_37_BRANCH)
+   rm.assert_called_once_with(fake,ignore_errors=True)
  def test_name_audit_requires_exact_sha_and_no_user_commands(self):
   sha="b"*40
   self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha})),{"commit":sha})
