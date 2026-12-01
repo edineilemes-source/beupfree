@@ -237,3 +237,11 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 - **NÃO ATIVAR BLOQUEIO de marcas** antes de medir o catálogo elegível de cada fornecedor e separar calçados de outras categorias; registro e reconhecimento não são publicação.
 - Prioridade agora: auditoria READ ONLY sobre catálogo elegível por marca/loja/esporte/tamanho com distribuição de itens fora das 28; classificador multiesporte com testes de chuteira positiva e camisa negativa; desenho futuro de Curadoria de Marcas com revisão humana. Não mexer em preços, SKU, Master, importação ou Hostinger.
 - Relatório: `docs/relatorios/MISSAO10_CURADORIA_28_MARCAS_MULTIESPORTES_20261130.md`. Permanecem pendentes homologação visual, integração e merge dos PRs empilhados #125 → #127 → #129.
+
+## Continuidade vigente — Curadoria 37 marcas / 21 esportes (30/11/2026)
+- Decisão final do usuário: acrescentar Oakley, Bull Terrier, Columbia, Macboot, Qix, Salomon, The North Face, Timberland e Lacoste às 28, resultando em **37 marcas**.
+- Filtro de esportes **fechado** nas 21 entradas listadas em `shared/product-knowledge/sports-taxonomy.ts`; nenhum esporte ou subdivisão pode entrar na interface sem nova decisão explícita. Grafia `Tennis` preservada conforme usuário, diferente de `Esportes com Raquete`.
+- Nova branch `feat/uppulse-37-marcas-21-esportes-20261130` contém política canônica, testes, filtros UI V2/legado, persistência URL, tradução das activities e facets backend/SQL sem gravação. Sem merge nem atualização de agente em Codespaces.
+- Rodar e confirmar CI para SHA da implementação final; atualizar regressões legadas que pressupunham `Futebol` agregado ou `Corrida` isolada (atualizadas).
+- Após CI: PR rascunho sobre #129, eventual preview isolado e auditoria READ ONLY do catálogo com cobertura por modalidade/loja/marca. Não ligar exclusão de marcas, não migrar ou excluir dados. Modelo `FOOTBALL` antigo pode não provar superfície Campo, sujeito a auditoria.
+- Documentação: `docs/relatorios/MISSAO10_CURADORIA_37_MARCAS_21_ESPORTES_20261130.md`.
