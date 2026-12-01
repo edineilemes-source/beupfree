@@ -54,6 +54,7 @@ interface ProductsResponse {
   limit?: number;
   offset?: number;
   serverDriven?: boolean;
+  selectedBrandPolicy?: boolean;
   colorTaxonomyVersion?: string;
   colorFilterContractVersion?: string;
   catalogSource?: "demo" | "operational";
@@ -334,7 +335,7 @@ export default function CatalogV2() {
     },
   });
   const data = pagesData?.pages[0];
-  const preview37=import.meta.env.VITE_UPPULSE_37_PREVIEW==="true";
+  const preview37=data?.selectedBrandPolicy===true || import.meta.env.VITE_UPPULSE_37_PREVIEW==="true";
   const products = useMemo(() => {
     const seen = new Set<string>();
     return (pagesData?.pages ?? []).flatMap(page => page.products).filter(product => {
