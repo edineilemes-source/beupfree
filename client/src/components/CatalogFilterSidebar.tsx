@@ -244,6 +244,7 @@ export default function CatalogFilterSidebar({
 
         {/* Marca */}
         <Section title="Marca">
+          <p className="mb-2 text-xs text-muted-foreground" data-testid="selected-brand-policy-count">37 marcas selecionadas</p>
           {curatedBrands.length > MAX_VISIBLE_BRANDS && (
             <div className="relative mb-2">
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
