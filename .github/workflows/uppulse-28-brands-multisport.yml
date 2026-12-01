@@ -1,0 +1,30 @@
+name: UpPulse — 28 Selected Multisport Footwear Brands
+on:
+  push:
+    branches: [feat/uppulse-curadoria-28-marcas-multiesportes-20261130]
+    paths:
+      - 'shared/product-knowledge/**'
+      - 'package.json'
+      - '.github/workflows/uppulse-28-brands-multisport.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  brand-policy-safe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Validate TypeScript
+        run: npm run check
+      - name: Selected brand and compiler unit regression
+        run: node --import tsx --test shared/product-knowledge/brand-policy.test.ts shared/product-knowledge/brand-compiler-expansion.test.ts shared/product-knowledge/compiler.test.ts shared/product-knowledge/shadow.test.ts
+      - name: Full unit suite
+        run: npm run test:unit
+      - name: Build
+        run: npm run build
