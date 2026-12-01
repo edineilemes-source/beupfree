@@ -5,10 +5,10 @@ set -Eeuo pipefail
 cd /workspaces/uppulse-homologacao/missao9/codigo
 ref="${UPPULSE_BRIDGE_SOURCE_REF:-origin/feat/uppulse-missao10-supercatalogo}"
 case "$ref" in
-  origin/feat/uppulse-missao10-supercatalogo|origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130) ;;
+  origin/feat/uppulse-missao10-supercatalogo|origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130|origin/feat/uppulse-37-marcas-21-esportes-20261130) ;;
   *) echo "BRIDGE_SOURCE_BRANCH_NOT_APPROVED";exit 2 ;;
 esac
-if [[ "$ref" == origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130 ]];then
+if [[ "$ref" == origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130 || "$ref" == origin/feat/uppulse-37-marcas-21-esportes-20261130 ]];then
   if [[ "$(git rev-parse "$ref" 2>/dev/null)" != "$(git rev-parse FETCH_HEAD 2>/dev/null)" ]];then
     echo "BRIDGE_SOURCE_SHA_MISMATCH";exit 2
   fi
