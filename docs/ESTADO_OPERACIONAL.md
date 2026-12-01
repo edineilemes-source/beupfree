@@ -250,3 +250,11 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - Distinções críticas: `On` é alias de marca de origem estruturada (não inferir da preposição inglesa), `361°` é 361 Degrees e `Six` (basquete) não é `D'Six` (chuteiras).
 - Nenhum dado do catálogo foi alterado, nenhum filtro foi ativado no backend, sem reprocessamento, migração, deploy, alteração de preços, feed, lojas ou Master. Próximo passo: simulação read-only de impacto por loja/marca/modalidade/tamanho e revisão do classificador para incluir chuteiras, com ativação apenas após homologação.
 - Detalhes: `docs/relatorios/MISSAO10_CURADORIA_28_MARCAS_MULTIESPORTES_20261130.md`.
+
+## 2026-11-30 — Política 37 marcas e filtro fechado de 21 esportes
+- Proprietário ampliou as 28 marcas para **37**, acrescentando Oakley, Bull Terrier, Columbia, Macboot, Qix, Salomon, The North Face, Timberland e Lacoste.
+- Filtro de **Esportes** limitado exatamente aos 21 nomes informados: Academia e Fitness; Aventura; Basquete; Beisebol; Boxe; Ciclismo; Trilha; Corrida e Caminhada; Esportes com Raquete; Futebol Americano; Futebol de Campo; Futebol Society; Futebol de Salão (Futsal); Handebol; Lutas e Artes Marciais; Musculação; Pesca; Rugby; Skate; Tennis; Vôlei. Não adicionar outros rótulos por inferência.
+- Implementação isolada `feat/uppulse-37-marcas-21-esportes-20261130`, derivada da PR #129, centraliza catálogo declarativo de marcas e esportes, atualiza compilador, filtros front-end V2/legado, filtros URL, facets da API e SQL do catálogo; conserva preços/itens e não mescla identidades.
+- Testes próprios incluem exatamente 37 marcas/21 esportes, origem autoritativa, aliases, classificação conservadora, URL segura, futebol Campo/Society/Futsal independente e ausência de esportes não solicitados. GitHub Actions deste SHA deve ser verificado; primeira execução intermediária falhou por testes legados que assumiam união indevida de Futebol/Futsal, atualizados sem remoção.
+- Nenhuma alteração no PostgreSQL, API operacional do Codespaces, deploy Hostinger, produtos existentes, oferta, Master, migração, merge ou filtro de admissão comercial. A lista de 37 marcas é contrato para futura admissão, não bloqueio já ativado.
+- Relatório: `docs/relatorios/MISSAO10_CURADORIA_37_MARCAS_21_ESPORTES_20261130.md`.
