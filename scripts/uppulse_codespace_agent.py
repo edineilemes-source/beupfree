@@ -167,6 +167,12 @@ def serve(sha,port,profile="basic",branch=BRANCH):
   "UPPULSE_CURATOR_TEST_NO_AUTH":"true",
   "UPPULSE_CURATOR_AUTO_PUBLISH":"true" if port==5013 else "false",
   "UPPULSE_PREVIEW_SOURCE_SHA":sha})
+ # The 37/21 proof is for consumer filters, never operational curation.
+ # Force every DB session to be read-only and disable admin-test bypass.
+ if branch==PREVIEW_37_BRANCH:
+  env["PGOPTIONS"]="-c default_transaction_read_only=on"
+  env["UPPULSE_CURATOR_TEST_NO_AUTH"]="false"
+  env["UPPULSE_CURATOR_AUTO_PUBLISH"]="false"
  env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
  with (S/("preview-"+str(port)+".log")).open("a") as log:
   proc=subprocess.Popen(["npm","run","dev"],cwd=path,env=env,
