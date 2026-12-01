@@ -258,3 +258,7 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - Testes próprios incluem exatamente 37 marcas/21 esportes, origem autoritativa, aliases, classificação conservadora, URL segura, futebol Campo/Society/Futsal independente e ausência de esportes não solicitados. GitHub Actions deste SHA deve ser verificado; primeira execução intermediária falhou por testes legados que assumiam união indevida de Futebol/Futsal, atualizados sem remoção.
 - Nenhuma alteração no PostgreSQL, API operacional do Codespaces, deploy Hostinger, produtos existentes, oferta, Master, migração, merge ou filtro de admissão comercial. A lista de 37 marcas é contrato para futura admissão, não bloqueio já ativado.
 - Relatório: `docs/relatorios/MISSAO10_CURADORIA_37_MARCAS_21_ESPORTES_20261130.md`.
+
+### Validação final da política 37/21 (30/11/2026)
+- GitHub Actions `46549026867`: **SUCCESS** no SHA `ea335c78d062c6733e6f671d09602107e560473c` para TypeScript, contratos de 37 marcas/21 esportes, suíte unitária completa e build.
+- Pull Request #130 (rascunho, sobre #129): https://github.com/edineilemes-source/beupfree/pull/130 . Nenhum merge, deploy ou mudança no catálogo operacional; revisão visual e auditoria READ ONLY por modalidade pendentes.
