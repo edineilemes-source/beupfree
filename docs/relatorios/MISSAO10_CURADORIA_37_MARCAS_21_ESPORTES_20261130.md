@@ -69,3 +69,9 @@ O registro de marcas fica centralizado em `shared/product-knowledge/brand-policy
 
 ## Próxima ação
 Após CI, abrir PR rascunho empilhado sobre #129 para revisão. Homologar a visualização em snapshot da aplicação sem alterar banco; medir cobertura da classificação por 21 esportes e 37 marcas usando consulta somente leitura, depois decidir integração de admissão comercial.
+
+## Resultado do gate GitHub Actions e PR (30/11/2026)
+- Workflow **UpPulse 37 Marcas e 21 Esportes**: execução https://github.com/edineilemes-source/beupfree/actions/runs/46549026867, **SUCCESS**, commit exato do código/testes `ea335c78d062c6733e6f671d09602107e560473c`.
+- Etapas aprovadas: `npm ci`, `npm run check`, testes específicos de política de 37 marcas / filtro de 21 esportes, **suíte `npm run test:unit` completa**, e `npm run build`. Falha intermediária anterior `46548853394` corrigida com testes históricos adaptados ao novo contrato sem supressão de cobertura.
+- Pull Request de revisão **#130** (rascunho): https://github.com/edineilemes-source/beupfree/pull/130, base #129. Nenhum merge executado.
+- Não há teste visual de navegador nem execução do novo filtro no catálogo PostgreSQL real; GitHub Actions confirmou comportamento de código e testes, **não** ativação do checkout Codespaces nem deploy.
