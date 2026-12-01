@@ -64,7 +64,10 @@ class BridgeContract(unittest.TestCase):
   from pathlib import Path
   sha="b"*40
   fake=Path("/tmp/up-pinned-preview-37-test")
-  with patch.object(bridge,"own",return_value=None), \
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17-audit","127.0.0.1","5436",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"own",return_value=None), \
    patch.object(bridge,"cmd",return_value=""), \
    patch.object(bridge,"snapshot",return_value=fake) as snapshot, \
    patch.object(bridge,"validate",side_effect=RuntimeError("TEST_FAILS")), \
@@ -73,6 +76,18 @@ class BridgeContract(unittest.TestCase):
     bridge.serve(sha,5015,"basic",bridge.PREVIEW_37_BRANCH)
    snapshot.assert_called_once_with(sha,bridge.PREVIEW_37_BRANCH)
    rm.assert_called_once_with(fake,ignore_errors=True)
+ def test_preview_37_rejects_wrong_db_clone_and_port_without_services(self):
+  sha="b"*40
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17","127.0.0.1","5435",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):
+    bridge.serve(sha,5015,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_not_called()
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_37_PORT_NOT_ALLOWED"):
+    bridge.serve(sha,5013,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_not_called()
  def test_name_audit_requires_exact_sha_and_no_user_commands(self):
   sha="b"*40
   self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha})),{"commit":sha})
