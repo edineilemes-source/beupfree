@@ -262,3 +262,8 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 ### Validação final da política 37/21 (30/11/2026)
 - GitHub Actions `46549026867`: **SUCCESS** no SHA `ea335c78d062c6733e6f671d09602107e560473c` para TypeScript, contratos de 37 marcas/21 esportes, suíte unitária completa e build.
 - Pull Request #130 (rascunho, sobre #129): https://github.com/edineilemes-source/beupfree/pull/130 . Nenhum merge, deploy ou mudança no catálogo operacional; revisão visual e auditoria READ ONLY por modalidade pendentes.
+
+### Preparação do preview de homologação 5015 (2026-12-01)
+- Ponte de preview 1.3.9 aprovada em CI https://github.com/edineilemes-source/beupfree/actions/runs/46751954618 (SHA de código `aee41629286f17a67c53efbf8fbda71c1ba9da4d`); allowlist da branch 37/21 somente na porta 5015, banco de clone auditado e sessões read-only.
+- Launcher único `scripts/uppulse_preview_37_21_start.sh` faz upgrade não destrutivo do agente via branch fixa e dispara Issue PREVIEW com SHA validado. A execução pelo usuário no terminal ainda está pendente. O projeto ainda não foi aberto na porta nem homologado visualmente.
+- Preservar 5013/checkout, sem deploy, merge ou alterações comerciais. Validar lista exata 21 esportes e filtros por modalidade no navegador, inclusive opções zeradas; marcas novas só aparecem como ofertas se presentes no catálogo atual.
