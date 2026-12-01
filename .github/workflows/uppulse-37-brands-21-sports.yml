@@ -16,6 +16,9 @@ on:
       - 'server/catalogSearchProjection/repository.ts'
       - 'server/publicCatalog/operational.ts'
       - 'server/publicCatalog/operational.test.ts'
+      - 'scripts/uppulse_codespace_agent.py'
+      - 'scripts/uppulse_codespace_agent.test.py'
+      - 'scripts/uppulse_bridge_install.sh'
       - 'package.json'
       - '.github/workflows/uppulse-37-brands-21-sports.yml'
   workflow_dispatch:
@@ -31,6 +34,11 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - name: Bridge preview allowlist and Python syntax
+        run: |
+          python3 -m py_compile scripts/uppulse_codespace_agent.py scripts/uppulse_codespace_agent.test.py
+          python3 scripts/uppulse_codespace_agent.test.py
+          bash -n scripts/uppulse_bridge_install.sh
       - run: npm ci
       - name: TypeScript
         run: npm run check
