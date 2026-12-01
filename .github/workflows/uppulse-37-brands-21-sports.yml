@@ -5,6 +5,9 @@ on:
     paths:
       - 'shared/product-knowledge/**'
       - 'client/src/lib/catalogFilters.ts'
+      - 'client/src/pages/CatalogV2.tsx'
+      - 'client/src/components/CatalogFilterSidebarV2.test.ts'
+      - 'server/catalogSearchProjection/repository.test.ts'
       - 'client/src/lib/catalogState.ts'
       - 'client/src/lib/sportsFilterContract.test.ts'
       - 'client/src/components/CatalogFilterSidebar.tsx'
@@ -45,7 +48,7 @@ jobs:
       - name: TypeScript
         run: npm run check
       - name: Contracts - 37 brands and exact 21 sports
-        run: node --import tsx --test shared/product-knowledge/brand-policy.test.ts shared/product-knowledge/brand-compiler-expansion.test.ts shared/product-knowledge/sports-taxonomy.test.ts client/src/lib/sportsFilterContract.test.ts server/publicCatalog/operational.test.ts
+        run: node --import tsx --test shared/product-knowledge/brand-policy.test.ts shared/product-knowledge/brand-compiler-expansion.test.ts shared/product-knowledge/sports-taxonomy.test.ts client/src/lib/sportsFilterContract.test.ts client/src/components/CatalogFilterSidebarV2.test.ts server/catalogSearchProjection/repository.test.ts server/publicCatalog/operational.test.ts
       - name: Full unit suite
         run: npm run test:unit
       - name: Build
