@@ -120,3 +120,51 @@ test("API facets expose exactly the owner sport list, even if raw codes include 
  assert.equal(facets.modalidades.find(x=>x.label==="Esportes com Raquete")?.count,1);
  assert.ok(!facets.modalidades.some(x=>["Golfe","Casual","Padel","Futebol"].includes(x.label)));
 });
+
+test("37-brand preview limits request scope, canonical facets and excludes old brands",async()=>{
+ enable();process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY="true";
+ try{
+  const chosen={...row,brand_raw:"Olimpikus",brand_normalized:"olimpikus"};
+  const mocked:any={
+   async listProducts(f:any){mocked.applied=f;return[chosen]},
+   async countProducts(){return 1},
+   async getFacets(){return{
+    brands:[{value:"Olympikus",count:4},{value:"Olimpikus",count:6},
+      {value:"Marcas aleatorias",count:999},{value:"Nike",count:2}],
+    activities:[{value:"RUNNING",count:1},{value:"GOLF",count:50}],
+   }},
+   async getProduct(id:string){return id==="approved"?[chosen]:[row]},
+   async getOffer(id:string){return id==="approved"?{...chosen,affiliate_url:"https://affiliate.test/x"}:row},
+  };
+  const handlers=createOperationalPublicCatalogHandlers(()=>mocked);
+  const result=response();
+  await handlers.list(request({marca:"Olympikus"}),result,()=>assert.fail());
+  assert.equal(mocked.applied.selectedBrandsOnly,true);
+  assert.equal(result.body.products[0].brand.name,"Olympikus");
+  assert.equal(result.body.facets.brands.length,37);
+  assert.equal(result.body.facets.brands.find((x:any)=>x.label==="Olympikus")?.count,10);
+  assert.equal(result.body.facets.brands.find((x:any)=>x.label==="Nike")?.count,2);
+  assert.equal(result.body.facets.brands.find((x:any)=>x.label==="Salomon")?.count,0);
+  assert.ok(!result.body.facets.brands.some((x:any)=>x.label==="Marcas aleatorias"));
+  assert.equal(result.body.facets.modalidades.length,21);
+  assert.ok(!result.body.facets.modalidades.some((x:any)=>x.label==="Golfe"));
+  const forbidden=response();
+  await handlers.detail(request({},{id:"forbidden"}),forbidden,()=>assert.fail());
+  assert.equal(forbidden.statusCode,404);
+  const forbiddenClick=response();
+  await handlers.click(request({},{offerId:"forbidden"}),forbiddenClick,()=>assert.fail());
+  assert.equal(forbiddenClick.statusCode,404);
+  const approved=response();
+  await handlers.detail(request({},{id:"approved"}),approved,()=>assert.fail());
+  assert.equal(approved.body.brand.name,"Olympikus");
+ }finally{
+  delete process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY;
+  disable();
+ }
+});
+test("37-brand source allowlist is not applied to normal operational catalog",()=>{
+ delete process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY;
+ assert.notEqual(operationalFilters({}).selectedBrandsOnly,true);
+ const facets=publicFacets({brands:[{value:"Fora da lista",count:1}]});
+ assert.deepEqual(facets.brands,[{label:"Fora da lista",count:1}]);
+});
