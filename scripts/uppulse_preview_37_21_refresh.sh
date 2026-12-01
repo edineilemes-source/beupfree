@@ -40,6 +40,14 @@ for ((attempt=0;attempt<50;attempt++)); do
 done
 ((stopped)) || { echo "UPPULSE_PREVIEW_STOP_PENDING_ISSUE:$stop_issue";exit 2; }
 echo "UPPULSE_PREVIEW_OLD_5015_STOPPED"
+# Give the owned preview process time to release only its bound port.
+# Never kill an unexpected listener or another Codespaces service.
+port_free=0
+for ((attempt=0;attempt<20;attempt++)); do
+ if [[ -z "$(ss -ltnH sport = :5015)" ]];then port_free=1;break;fi
+ sleep 1
+done
+((port_free)) || { echo "UPPULSE_PREVIEW_5015_STILL_OCCUPIED";exit 2; }
 body="{\"commit\":\"$sha\",\"branch\":\"$branch\",\"port\":5015,\"profile\":\"basic\"}"
 url="$(gh issue create --repo "$repo" --title '[UPPULSE-AGENT] PREVIEW' --body "$body")"
 new_issue="${url##*/}"
