@@ -1,3 +1,4 @@
+import {sportLabelFromSelection,SPORT_FILTER_OPTIONS} from "@shared/product-knowledge/sports-taxonomy";
 import {demographicSelection, demographicId} from "@shared/demographicTaxonomy";
 import {colorSelection} from "@shared/colorTaxonomy";
 import {interpretProductSearch} from "@shared/product-knowledge/compiler";
@@ -33,6 +34,7 @@ export function filtersFromSearch(search: string): CatalogUrlFilters {
   for (const key of URL_FILTER_KEYS) {
     filters[key] = (params.get(key === "loja" ? "merchant" : key) ?? "").split(",").map(value => value.trim()).filter(Boolean);
     if (key === "genero" || key === "idade") filters[key] = demographicSelection(key, params.getAll(key));
+    if (key === "modalidade") filters.modalidade = [...new Set(filters.modalidade.map(sportLabelFromSelection).filter((v):v is (typeof SPORT_FILTER_OPTIONS)[number]=>v!==null))];
     if (key === "cor") {
       // Stable families; keep invalid constraints visible and removable.
       filters.cor = Array.from(new Set(params.getAll("cor").flatMap(raw=>raw.split(",")).map(v=>v.trim()).filter(Boolean).map(colorSelection))).sort();
@@ -53,6 +55,7 @@ export function queryFromSearch(search: string): string {
 export function toggleFilterSearch(search: string, key: MultiFilterKey, value: string): string {
   const params = new URLSearchParams(search);
   if(key === "cor") value=colorSelection(value);
+  if(key === "modalidade") {const label=sportLabelFromSelection(value);if(!label)return search;value=label;}
   if(key === "genero" || key === "idade") { const id=demographicId(key,value); if(!id) return search; value=id; }
   const values = filtersFromSearch(search)[key];
   const next = values.includes(value) ? values.filter(item => item !== value) : [...values, value];
@@ -166,7 +169,8 @@ export function catalogRequestParams(
   if (query) params.set("q", query);
   for (const key of URL_FILTER_KEYS) {
     const values = key === "genero" || key === "idade" ? demographicSelection(key,filters[key]) : filters[key];
-    if (values.length) params.set(key === "loja" ? "merchant" : key, values.join(","));
+    const checked = key === "modalidade" ? [...new Set(values.map(sportLabelFromSelection).filter((v):v is (typeof SPORT_FILTER_OPTIONS)[number]=>v!==null))] : values;
+    if (checked.length) params.set(key === "loja" ? "merchant" : key, checked.join(","));
   }
   return new URLSearchParams(priceSearch(params.toString(), filters.price));
 }

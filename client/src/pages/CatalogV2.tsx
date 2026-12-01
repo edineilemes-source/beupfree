@@ -1,3 +1,4 @@
+import {findSelectedBrandFromField} from "@shared/product-knowledge/brand-policy";
 import MasterOffers from "@/components/MasterOffers";
 import {DEMOGRAPHIC_FILTER_VERSION} from "@shared/demographicTaxonomy";
 import {COLOR_FILTER_CONTRACT_VERSION} from "@shared/colorTaxonomy";
@@ -53,6 +54,7 @@ interface ProductsResponse {
   limit?: number;
   offset?: number;
   serverDriven?: boolean;
+  selectedBrandPolicy?: boolean;
   colorTaxonomyVersion?: string;
   colorFilterContractVersion?: string;
   catalogSource?: "demo" | "operational";
@@ -333,14 +335,16 @@ export default function CatalogV2() {
     },
   });
   const data = pagesData?.pages[0];
+  const preview37=data?.selectedBrandPolicy===true || import.meta.env.VITE_UPPULSE_37_PREVIEW==="true";
   const products = useMemo(() => {
     const seen = new Set<string>();
     return (pagesData?.pages ?? []).flatMap(page => page.products).filter(product => {
+      if(preview37&&!findSelectedBrandFromField(brandNameOf(product)))return false;
       if (seen.has(product.id)) return false;
       seen.add(product.id);
       return true;
     });
-  }, [pagesData]);
+  }, [pagesData,preview37]);
   useEffect(() => {
     const node = loadMoreRef.current;
     if (!node || !hasNextPage || brandGrouping) return;
@@ -410,6 +414,12 @@ export default function CatalogV2() {
   return (
     <div className="flex min-h-screen flex-col bg-muted/35">
       <Header />
+      {preview37 && (
+        <div className="border-b border-emerald-500 bg-emerald-50 px-4 py-2 text-center text-sm font-bold text-emerald-950"
+          role="status" data-testid="uppulse-homologacao-37-21">
+          HOMOLOGAÇÃO 5015 — 37 marcas selecionadas · 21 esportes
+        </div>
+      )}
 
       <Hero products={products} />
 

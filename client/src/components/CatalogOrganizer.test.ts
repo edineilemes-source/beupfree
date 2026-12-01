@@ -82,6 +82,6 @@ test("selected brand labels do not create duplicate columns when casing differs"
 test("operational classification groups selected activity rather than title inference", () => {
   const shoe = { ...product("basket-1", "Nike", "MASCULINO", "40"), mainName: "Nike Court Vision", catalogSource: "operational" as const, normalizedSizes: [40, 41], activities: ["BASKETBALL", "WALKING"] };
   const rows = groupCatalogPage([shoe], ["modalidade", "tamanho"]);
-  assert.deepEqual(rows.map(row => row.title), ["Basquete › 40", "Basquete › 41", "Caminhada › 40", "Caminhada › 41"]);
+  assert.deepEqual(rows.map(row => row.title), ["Basquete › 40", "Basquete › 41", "Corrida e Caminhada › 40", "Corrida e Caminhada › 41"]);
   assert.equal(rows.some(row => row.title.includes("Não identificado")), false);
 });

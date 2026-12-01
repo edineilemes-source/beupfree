@@ -80,3 +80,26 @@ test("vitrine inicia com todos os grupos recolhidos, incluindo Cor, Tamanho e Pr
    "chips selecionados devem continuar visíveis mesmo com a lista fechada");
  assert.ok(html.includes('data-testid="chip-tamanho-40"'));
 });
+
+test("37-brand preview menu never exposes arbitrary source brands or invented sport groups",()=>{
+ const facets={...computeFacets([]),brands:[
+  {label:"Nike",count:7},{label:"Adidas",count:3},
+  {label:"Olympikus",count:4},{label:"Olimpikus",count:6},
+  {label:"Marca desconhecida",count:2000},
+  {label:"D'Six",count:90},
+  {label:"On Running",count:1},
+ ]};
+ const html=renderToStaticMarkup(createElement(Sidebar,{
+  facets,filters:filtersFromSearch(""),onToggle(){},onPriceChange(){},onClearAll(){},
+ }));
+ assert.ok(html.includes('data-testid="selected-brand-policy-count"'));
+ assert.ok(html.includes("37 marcas selecionadas"));
+ assert.ok(html.includes('data-testid="section-esportes"'));
+ assert.ok(!html.includes('data-testid="section-tipo de uso"'));
+ assert.ok(!html.includes('data-testid="filter-marca-Marca desconhecida"'));
+ assert.ok(!html.includes('data-testid="filter-marca-D&#x27;Six"'));
+ assert.ok(!html.includes("Marca desconhecida"));
+ const sports=[...html.matchAll(/data-testid="filter-modalidade-([^"]+)"/g)].map(m=>m[1]);
+ assert.equal(sports.length,21);
+ assert.ok(!sports.includes("Golfe"));
+});

@@ -5,8 +5,9 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.3.8"
+VERSION="1.3.9"
 AUDIT_BRANCH="feat/uppulse-conhecimento-auditoria-feeds-reais-20261130"
+PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
 REPO="edineilemes-source/beupfree"
 BRANCH="feat/uppulse-missao10-supercatalogo"
 PORTS={5011,5012,5013,5014,5015}
@@ -40,14 +41,16 @@ def parse(action,body):
    raise ValueError("INVALID_PARTNER_SOURCE")
   return d
  expected={"commit"} if action in {"VALIDAR","AUDITAR_NOMES"} else {"commit","port"} if action=="PREVIEW" else {"port"}
- optional={"profile"} if action in {"VALIDAR","PREVIEW"} else set()
+ optional={"profile","branch"} if action=="PREVIEW" else {"profile"} if action=="VALIDAR" else set()
  if not isinstance(d,dict) or not (expected<=set(d) and set(d)<=expected|optional):raise ValueError("BAD_PARAMETERS")
  if "profile" in d and (not isinstance(d["profile"],str) or d["profile"] not in PROFILES):raise ValueError("BAD_PROFILE")
+ if "branch" in d and (action!="PREVIEW" or d["branch"]!=PREVIEW_37_BRANCH or d.get("port")!=5015):
+  raise ValueError("PREVIEW_BRANCH_OR_PORT_NOT_ALLOWED")
  if "commit" in d and (not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"])):raise ValueError("BAD_SHA")
  if "port" in d and (type(d["port"]) is not int or d["port"] not in PORTS):raise ValueError("BAD_PORT")
  return d
 def snapshot(sha,branch=BRANCH):
- if branch not in {BRANCH,AUDIT_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
+ if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
  cmd(["git","fetch","--no-tags","origin",branch])
  remote=cmd(["git","rev-parse","FETCH_HEAD"])
  cmd(["git","merge-base","--is-ancestor",sha,remote])
@@ -142,14 +145,23 @@ def catalog_database():
 def db_url():
  container,address,port,database,username,password,_,_=catalog_database()
  return "postgresql://"+quote(username,safe="")+":"+quote(password,safe="")+"@"+address+":"+port+"/"+database
-def serve(sha,port,profile="basic"):
+def serve(sha,port,profile="basic",branch=BRANCH):
+ if branch==PREVIEW_37_BRANCH:
+  if port!=5015:raise RuntimeError("PREVIEW_37_PORT_NOT_ALLOWED")
+  container,_,dbport,database,_,_,_,_=catalog_database()
+  if container!="beupfree-catalog-pg17-audit" or dbport!="5436" or database!="uppulse_catalog":
+   raise RuntimeError("PREVIEW_VERIFIED_CLONE_REQUIRED")
  prior=own(port)
  if prior:
   if prior["commit"]==sha:return "Preview already running on port "+str(port)
   raise RuntimeError("PORT_MANAGED_BY_DIFFERENT_COMMIT")
  if cmd(["ss","-ltnH","sport","=",":"+str(port)],check=False):raise RuntimeError("PORT_OCCUPIED_DO_NOT_KILL")
- path=snapshot(sha)
- validate(path,profile)
+ path=snapshot(sha,branch) if branch!=BRANCH else snapshot(sha)
+ try:
+  validate(path,profile)
+ except BaseException:
+  shutil.rmtree(path,ignore_errors=True)
+  raise
  env=dict(os.environ)
  url=db_url()
  env.update({"DATABASE_URL":url,"AWIN_CURATOR_DATABASE_URL":url,
@@ -160,6 +172,14 @@ def serve(sha,port,profile="basic"):
   "UPPULSE_CURATOR_TEST_NO_AUTH":"true",
   "UPPULSE_CURATOR_AUTO_PUBLISH":"true" if port==5013 else "false",
   "UPPULSE_PREVIEW_SOURCE_SHA":sha})
+ # The 37/21 proof is for consumer filters, never operational curation.
+ # Force every DB session to be read-only and disable admin-test bypass.
+ if branch==PREVIEW_37_BRANCH:
+  env["PGOPTIONS"]="-c default_transaction_read_only=on"
+  env["UPPULSE_CURATOR_TEST_NO_AUTH"]="false"
+  env["UPPULSE_CURATOR_AUTO_PUBLISH"]="false"
+  env["UPPULSE_PREVIEW_BRAND_POLICY_ONLY"]="true"
+  env["VITE_UPPULSE_37_PREVIEW"]="true"
  env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
  with (S/("preview-"+str(port)+".log")).open("a") as log:
   proc=subprocess.Popen(["npm","run","dev"],cwd=path,env=env,
@@ -325,7 +345,8 @@ def execute(action,args):
   path=snapshot(args["commit"])
   try:return validate(path,args.get("profile","basic"))+"; snapshot "+args["commit"][:12]
   finally:shutil.rmtree(path,ignore_errors=True)
- if action=="PREVIEW":return serve(args["commit"],args["port"],args.get("profile","basic"))
+ if action=="PREVIEW":
+  return serve(args["commit"],args["port"],args.get("profile","basic"),args.get("branch",BRANCH))
  if action=="PARAR PREVIEW":return stop(args["port"])
  raise RuntimeError("UNKNOWN_ACTION")
 def cycle():

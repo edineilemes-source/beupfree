@@ -3,18 +3,21 @@ import test from "node:test";
 import {
   SELECTED_FOOTWEAR_BRANDS, SUPPORTED_FOOTWEAR_CATEGORIES,
   findSelectedBrandFromField, evaluateSelectedBrand,
-  normalizeBrandPolicyName,
+  normalizeBrandPolicyName,selectedBrandFacets,selectedBrandNames,SELECTED_BRAND_SOURCE_ALIASES,
 } from "./brand-policy";
 
-test("exactly 10 initial plus 18 owner-requested brands with no ambiguous duplicates",()=>{
-  assert.equal(SELECTED_FOOTWEAR_BRANDS.length,28);
+test("exactly 10 initial, 18 previous and nine new owner-requested brands with no ambiguous duplicates",()=>{
+  assert.equal(SELECTED_FOOTWEAR_BRANDS.length,37);
   assert.equal(SELECTED_FOOTWEAR_BRANDS.filter(x=>x.cohort==="INITIAL_10").length,10);
   assert.equal(SELECTED_FOOTWEAR_BRANDS.filter(x=>x.cohort==="EXPANSION_18").length,18);
-  assert.equal(new Set(SELECTED_FOOTWEAR_BRANDS.map(x=>x.canonical)).size,28);
+  assert.equal(SELECTED_FOOTWEAR_BRANDS.filter(x=>x.cohort==="EXPANSION_9").length,9);
+  assert.equal(new Set(SELECTED_FOOTWEAR_BRANDS.map(x=>x.canonical)).size,37);
   const requested=[
     "Brooks","Converse","Diadora","Everlast","Hoka","Kappa","Kelme",
     "Penalty","Rainha","Topper","Umbro","Wilson","On","Reebok",
     "361°","Joma","Babolat","Six",
+    "Oakley","Bull Terrier","Columbia","Macboot","Qix","Salomon",
+    "The North Face","Timberland","Lacoste",
   ];
   for(const brand of requested) assert.ok(
     SELECTED_FOOTWEAR_BRANDS.some(x=>x.canonical===brand),"missing "+brand
@@ -30,10 +33,12 @@ test("brand aliases are exact fields, not fuzzy substrings",()=>{
     ["On Running","On"],["ON","On"],["361","361°"],
     ["361 Degrees","361°"],["361º","361°"],["SIX","Six"],
     ["Hoka One One","Hoka"],["UnderArmour","Under Armour"],
+    ["Bullterrier","Bull Terrier"],["North Face","The North Face"],
+    ["Columbia Sportswear","Columbia"],
   ] as const) assert.equal(findSelectedBrandFromField(name)?.canonical,canonical);
   for(const name of [
     "NotNike","D'Six","Onitsuka Tiger","Topperland",
-    "3615","New Brand","A On Running Loja",
+    "3615","New Brand","A On Running Loja","Oakley Fake","Qixx",
   ]) assert.equal(findSelectedBrandFromField(name),null);
   assert.equal(normalizeBrandPolicyName("361°"),"361");
 });
@@ -76,16 +81,51 @@ test("short, numeric, and generic aliases never infer a brand from a title",()=>
   assert.equal(evaluateSelectedBrand({sourceBrand:"361°",productTitle:"Tênis 361 Joker 2"})
     .status,"SELECTED");
 });
-test("football boots, indoor court, golf and tennis court supported; shoes != jerseys or racquets",()=>{
-  const all=new Set(SUPPORTED_FOOTWEAR_CATEGORIES);
-  for(const sport of ["FUTEBOL_CAMPO","FUTEBOL_SOCIETY","FUTSAL","BASQUETE",
-    "TENIS_QUADRA","PADEL","GOLFE","CORRIDA","VOLEI","BOXE"]){
-    assert.ok(all.has(sport as typeof SUPPORTED_FOOTWEAR_CATEGORIES[number]));
+test("supported sports are exactly the 21 owner-defined labels; no golf, padel or casual facet",()=>{
+  const expected=[
+    "Academia e Fitness","Aventura","Basquete","Beisebol","Boxe",
+    "Ciclismo","Trilha","Corrida e Caminhada","Esportes com Raquete",
+    "Futebol Americano","Futebol de Campo","Futebol Society",
+    "Futebol de Salão (Futsal)","Handebol","Lutas e Artes Marciais",
+    "Musculação","Pesca","Rugby","Skate","Tennis","Vôlei",
+  ];
+  assert.deepEqual([...SUPPORTED_FOOTWEAR_CATEGORIES],expected);
+  for(const item of SELECTED_FOOTWEAR_BRANDS){
+    assert.ok(item.sports.length>0);
+    assert.ok(item.sports.every(sport=>expected.includes(sport)),item.canonical);
   }
   // A brand is a commercial curation criterion; it does not validate product type.
   assert.equal(evaluateSelectedBrand({sourceBrand:"Nike",productTitle:"Camisa Nike"}).publishable,false);
-  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Puma")?.sports.includes("GOLFE"));
-  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Penalty")?.sports.includes("FUTSAL"));
-  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Babolat")?.sports.includes("TENIS_QUADRA"));
-  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Six")?.sports.includes("BASQUETE"));
+  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Penalty")?.sports.includes("Futebol de Salão (Futsal)"));
+  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Babolat")?.sports.includes("Tennis"));
+  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Six")?.sports.includes("Basquete"));
+  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Macboot")?.sports.includes("Pesca"));
+  assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Qix")?.sports.includes("Skate"));
+});
+
+test("canonical storefront brand facets contain exactly 37 selected names and aggregate aliases",()=>{
+ const source=[
+  {label:"Nike",count:7},
+  {label:"Olympikus",count:9},
+  {label:"Olimpikus",count:11},
+  {label:"The North Face",count:3},
+  {label:"North Face",count:4},
+  {label:"On Running",count:2},
+  {label:"D'Six",count:80},
+  {label:"Marca desconhecida",count:600},
+  {label:"",count:100},
+ ];
+ const facets=selectedBrandFacets(source);
+ assert.equal(facets.length,37);
+ assert.deepEqual(facets.map(x=>x.label),SELECTED_FOOTWEAR_BRANDS.map(x=>x.canonical));
+ assert.equal(facets.find(x=>x.label==="Olympikus")?.count,20);
+ assert.equal(facets.find(x=>x.label==="The North Face")?.count,7);
+ assert.equal(facets.find(x=>x.label==="On")?.count,2);
+ assert.equal(facets.find(x=>x.label==="Nike")?.count,7);
+ assert.equal(facets.find(x=>x.label==="Salomon")?.count,0);
+ assert.ok(!facets.some(x=>["D'Six","Marca desconhecida","Olimpikus"].includes(x.label)));
+ assert.deepEqual(selectedBrandNames(["Nike","NIKE","Olimpikus","XYZ","Six","D'Six"]),
+  ["Nike","Olympikus","Six"]);
+ assert.ok(SELECTED_BRAND_SOURCE_ALIASES.includes("bullterrier"));
+ assert.ok(!SELECTED_BRAND_SOURCE_ALIASES.includes("d'six"));
 });

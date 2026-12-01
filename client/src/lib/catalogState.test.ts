@@ -52,7 +52,7 @@ test("T06 definir preço preserva multi-select, busca e parâmetros não relacio
 for (const [key, value] of [
   ["marca", "Adidas"], ["desconto", "50% ou mais"], ["cor", "preto"],
   ["tamanho", "40"], ["genero", "masculino"], ["idade", "adulto"],
-  ["modalidade", "Corrida"], ["tipo", "Calçados"], ["frete", "Não"],
+  ["modalidade", "Corrida e Caminhada"], ["tipo", "Calçados"], ["frete", "Não"],
   ["avaliacao", "4 estrelas ou mais"],
 ] as const) {
   test(`T07/T08/T09 toggle ${key} preserva preço e demais dimensões`, () => {

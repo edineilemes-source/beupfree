@@ -250,3 +250,20 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - Distinções críticas: `On` é alias de marca de origem estruturada (não inferir da preposição inglesa), `361°` é 361 Degrees e `Six` (basquete) não é `D'Six` (chuteiras).
 - Nenhum dado do catálogo foi alterado, nenhum filtro foi ativado no backend, sem reprocessamento, migração, deploy, alteração de preços, feed, lojas ou Master. Próximo passo: simulação read-only de impacto por loja/marca/modalidade/tamanho e revisão do classificador para incluir chuteiras, com ativação apenas após homologação.
 - Detalhes: `docs/relatorios/MISSAO10_CURADORIA_28_MARCAS_MULTIESPORTES_20261130.md`.
+
+## 2026-11-30 — Política 37 marcas e filtro fechado de 21 esportes
+- Proprietário ampliou as 28 marcas para **37**, acrescentando Oakley, Bull Terrier, Columbia, Macboot, Qix, Salomon, The North Face, Timberland e Lacoste.
+- Filtro de **Esportes** limitado exatamente aos 21 nomes informados: Academia e Fitness; Aventura; Basquete; Beisebol; Boxe; Ciclismo; Trilha; Corrida e Caminhada; Esportes com Raquete; Futebol Americano; Futebol de Campo; Futebol Society; Futebol de Salão (Futsal); Handebol; Lutas e Artes Marciais; Musculação; Pesca; Rugby; Skate; Tennis; Vôlei. Não adicionar outros rótulos por inferência.
+- Implementação isolada `feat/uppulse-37-marcas-21-esportes-20261130`, derivada da PR #129, centraliza catálogo declarativo de marcas e esportes, atualiza compilador, filtros front-end V2/legado, filtros URL, facets da API e SQL do catálogo; conserva preços/itens e não mescla identidades.
+- Testes próprios incluem exatamente 37 marcas/21 esportes, origem autoritativa, aliases, classificação conservadora, URL segura, futebol Campo/Society/Futsal independente e ausência de esportes não solicitados. GitHub Actions deste SHA deve ser verificado; primeira execução intermediária falhou por testes legados que assumiam união indevida de Futebol/Futsal, atualizados sem remoção.
+- Nenhuma alteração no PostgreSQL, API operacional do Codespaces, deploy Hostinger, produtos existentes, oferta, Master, migração, merge ou filtro de admissão comercial. A lista de 37 marcas é contrato para futura admissão, não bloqueio já ativado.
+- Relatório: `docs/relatorios/MISSAO10_CURADORIA_37_MARCAS_21_ESPORTES_20261130.md`.
+
+### Validação final da política 37/21 (30/11/2026)
+- GitHub Actions `46549026867`: **SUCCESS** no SHA `ea335c78d062c6733e6f671d09602107e560473c` para TypeScript, contratos de 37 marcas/21 esportes, suíte unitária completa e build.
+- Pull Request #130 (rascunho, sobre #129): https://github.com/edineilemes-source/beupfree/pull/130 . Nenhum merge, deploy ou mudança no catálogo operacional; revisão visual e auditoria READ ONLY por modalidade pendentes.
+
+### Preparação do preview de homologação 5015 (2026-12-01)
+- Ponte de preview 1.3.9 aprovada em CI https://github.com/edineilemes-source/beupfree/actions/runs/46751954618 (SHA de código `aee41629286f17a67c53efbf8fbda71c1ba9da4d`); allowlist da branch 37/21 somente na porta 5015, banco de clone auditado e sessões read-only.
+- Launcher único `scripts/uppulse_preview_37_21_start.sh` faz upgrade não destrutivo do agente via branch fixa e dispara Issue PREVIEW com SHA validado. A execução pelo usuário no terminal ainda está pendente. O projeto ainda não foi aberto na porta nem homologado visualmente.
+- Preservar 5013/checkout, sem deploy, merge ou alterações comerciais. Validar lista exata 21 esportes e filtros por modalidade no navegador, inclusive opções zeradas; marcas novas só aparecem como ofertas se presentes no catálogo atual.

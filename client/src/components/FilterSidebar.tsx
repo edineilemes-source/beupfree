@@ -1,3 +1,4 @@
+import {SPORT_FILTER_OPTIONS} from "@shared/product-knowledge/sports-taxonomy";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -272,17 +273,11 @@ export default function FilterSidebar({ isOpen, onClose }: FilterSidebarProps) {
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-medium text-muted-foreground uppercase">Modalidade Esportiva</p>
+                  <p className="text-xs font-medium text-muted-foreground uppercase">Esportes</p>
                   <div className="grid grid-cols-2 gap-2">
-                    <FilterCheckbox category="modalidade" value="corrida" label="Corrida" />
-                    <FilterCheckbox category="modalidade" value="caminhada" label="Caminhada" />
-                    <FilterCheckbox category="modalidade" value="treino" label="Treino/Academia" />
-                    <FilterCheckbox category="modalidade" value="casual" label="Casual" />
-                    <FilterCheckbox category="modalidade" value="basquete" label="Basquete" />
-                    <FilterCheckbox category="modalidade" value="futsal" label="Futsal" />
-                    <FilterCheckbox category="modalidade" value="trilha" label="Trilha" />
-                    <FilterCheckbox category="modalidade" value="crossfit" label="Crossfit" />
-                    <FilterCheckbox category="modalidade" value="society" label="Society" />
+                    {SPORT_FILTER_OPTIONS.map(label=>(
+                      <FilterCheckbox key={label} category="modalidade" value={label} label={label} />
+                    ))}
                   </div>
                 </div>
 
