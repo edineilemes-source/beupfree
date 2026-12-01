@@ -130,3 +130,38 @@ export function evaluateSelectedBrand(input:{
     : {status:"REVIEW",brand:null,
        reason:"MISSING_OR_AMBIGUOUS_BRAND",publishable:false};
 }
+
+/**
+ * Canonical brand filter facets. This is the public curated list, even when a
+ * merchant has no stock for a selected brand. An unknown merchant brand is
+ * deliberately not displayed, and aliases are collapsed into one brand.
+ * Does not delete or mutate any source catalog data.
+ */
+export function selectedBrandFacets(
+  source:readonly {label:string;count:number}[],
+):{label:string;count:number}[]{
+  const counts=new Map<string,number>();
+  for(const item of source){
+    const selected=findSelectedBrandFromField(item.label);
+    if(!selected)continue;
+    counts.set(selected.canonical,(counts.get(selected.canonical)??0)+item.count);
+  }
+  return SELECTED_FOOTWEAR_BRANDS.map(({canonical})=>({
+    label:canonical,count:counts.get(canonical)??0,
+  }));
+}
+
+/** Restrict free-form URL brand parameters to the approved exact aliases. */
+export function selectedBrandNames(inputs:readonly string[]):string[]{
+  return [...new Set(inputs.flatMap(raw=>{
+    const brand=findSelectedBrandFromField(raw);
+    return brand?[brand.canonical]:[];
+  }))];
+}
+
+/** Exact source-brand spellings used only in the read-only preview SQL scope. */
+export const SELECTED_BRAND_SOURCE_ALIASES:readonly string[]=[
+  ...new Set(SELECTED_FOOTWEAR_BRANDS.flatMap(b=>b.aliases.map(
+    alias=>alias.toLocaleLowerCase("pt-BR").trim(),
+  ))),
+];
