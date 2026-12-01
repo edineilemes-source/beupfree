@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOperationalPublicCatalogHandlers } from "./operational";
+import { createOperationalPublicCatalogHandlers,operationalFilters,publicFacets } from "./operational";
 
 const row={product_id:"p1",product_name:"Tênis",primary_image_url:"https://img.test/x",normalized_colors:["preto"],brand_raw:"Marca",brand_normalized:"marca",universe:"CALCADOS",representative_offer_id:"o1",current_price:"80",previous_price:"100",discount_percent:20,affiliate_url:"https://affiliate.test/x",merchant_name:"Loja",source_updated_at:new Date("2026-09-02T00:00:00Z")};
 const repo:any={async listProducts(filters:any){repo.filters=filters;return[row]},async countProducts(){return 1},async getProduct(id:string){return id==="p1"?[row]:[]},async getOffer(id:string){return id==="o1"?row:null},async getFacets(){return{}}};
@@ -86,4 +86,37 @@ test("Olympikus entra automaticamente no filtro Loja quando a projeção contém
   assert.equal(res.body.products[0].bestOffer.marketplaceName,"Olympikus");
   assert.equal(res.body.products[0].brand.name,"Olympikus");
  }finally{disable()}
+});
+
+test("V2 sports filter forwards only approved activity codes, preserving football variants",()=>{
+ const result=operationalFilters({modalidade:"Futebol de Campo,Futebol Society,Futebol de Salão (Futsal),Corrida e Caminhada"});
+ assert.deepEqual(result.activities,[
+  "FOOTBALL","SOCCER","FUTEBOL_SOCIETY","SOCCER_SOCIETY","FUTSAL","RUNNING","WALKING"
+ ]);
+ assert.equal(result.impossible,false);
+ assert.deepEqual(operationalFilters({modalidade:"Futebol de Salão (Futsal)"}).activities,["FUTSAL"]);
+ assert.deepEqual(operationalFilters({modalidade:"Futebol de Campo"}).activities,["FOOTBALL","SOCCER"]);
+});
+test("API cannot silently turn unsupported Golfe/Casual/fake sports into an unrestricted catalog",()=>{
+ for(const name of ["Golfe","Casual","Esporte Inventado","Futebol"]){
+  const selected=operationalFilters({modalidade:name});
+  assert.equal(selected.impossible,true,name);
+  assert.deepEqual(selected.activities,[],name);
+ }
+});
+test("API facets expose exactly the owner sport list, even if raw codes include unknown categories",()=>{
+ const facets=publicFacets({total:100,activities:[
+  {value:"FUTSAL",count:4},{value:"FOOTBALL",count:6},
+  {value:"RUNNING",count:3},{value:"WALKING",count:7},
+  {value:"LIFESTYLE",count:50},{value:"GOLF",count:2},
+  {value:"TENNIS",count:2},{value:"PADEL",count:1}
+ ]});
+ assert.equal(facets.modalidades.length,21);
+ assert.equal(facets.modalidades.find(x=>x.label==="Futebol de Campo")?.count,6);
+ assert.equal(facets.modalidades.find(x=>x.label==="Futebol de Salão (Futsal)")?.count,4);
+ assert.equal(facets.modalidades.find(x=>x.label==="Futebol Society")?.count,0);
+ assert.equal(facets.modalidades.find(x=>x.label==="Corrida e Caminhada")?.count,10);
+ assert.equal(facets.modalidades.find(x=>x.label==="Tennis")?.count,2);
+ assert.equal(facets.modalidades.find(x=>x.label==="Esportes com Raquete")?.count,1);
+ assert.ok(!facets.modalidades.some(x=>["Golfe","Casual","Padel","Futebol"].includes(x.label)));
 });
