@@ -1,3 +1,4 @@
+import {findSelectedBrandFromField,SELECTED_BRAND_SOURCE_ALIASES} from "@shared/product-knowledge/brand-policy";
 import {SPORT_FILTER_OPTIONS,SPORT_SOURCE_CODES} from "@shared/product-knowledge/sports-taxonomy";
 import {DEMOGRAPHIC_TAXONOMY_VERSION, type Gender, type AgeGroup} from "@shared/demographicTaxonomy";
 import {COLOR_TAXONOMY_VERSION, ColorFilterError, colorFamily} from "@shared/colorTaxonomy";
@@ -13,7 +14,7 @@ const sportActivityCase="CASE "+
     ") THEN "+sportSqlQuote(label)
   ).join(" ")+" ELSE NULL END";
 
-export type SearchProjectionFilters={externalMerchantId?:string;merchant?:string;merchants?:string[];brands?:string[];colors?:string[];genders?:Gender[];ageGroups?:AgeGroup[];demographicVersion?:string;audiences?:string[];excludeAudiences?:string[];sizes?:number[];activities?:string[];styles?:string[];discountBuckets?:string[];priceMin?:number;priceMax?:number;available?:boolean;search?:string;impossible?:boolean;page:number;pageSize:number;sort:CatalogPreviewSort|"recent-desc"};
+export type SearchProjectionFilters={selectedBrandsOnly?:boolean;externalMerchantId?:string;merchant?:string;merchants?:string[];brands?:string[];colors?:string[];genders?:Gender[];ageGroups?:AgeGroup[];demographicVersion?:string;audiences?:string[];excludeAudiences?:string[];sizes?:number[];activities?:string[];styles?:string[];discountBuckets?:string[];priceMin?:number;priceMax?:number;available?:boolean;search?:string;impossible?:boolean;page:number;pageSize:number;sort:CatalogPreviewSort|"recent-desc"};
 type AppliedFilters=Omit<SearchProjectionFilters,"page"|"pageSize"|"sort">;
 export interface CatalogSearchProjectionRepository{listProducts(filters:SearchProjectionFilters):Promise<Record<string,unknown>[]>;countProducts(filters:AppliedFilters):Promise<number>;getProduct(productId:string):Promise<Record<string,unknown>[]>;getOffer(offerId:string):Promise<Record<string,unknown>|null>;getFacets(filters:AppliedFilters):Promise<Record<string,unknown>>}
 type Queryable=Pick<pg.Pool,"query">;
@@ -33,8 +34,22 @@ export function buildProjectionWhere(filters:AppliedFilters, exclude?:FacetDimen
  const clauses=[`c.catalog_state='CATALOG_ELIGIBLE'`],params:unknown[]=[];const add=(v:unknown)=>{params.push(v);return `$${params.length}`};if(input.impossible)clauses.push("false");
  if(input.externalMerchantId)clauses.push(`m.external_merchant_id=${add(input.externalMerchantId)}`);if(input.merchant)clauses.push(`m.name=${add(input.merchant)}`);
  if(input.merchants?.length)clauses.push(`m.name = ANY(${add(input.merchants)}::text[])`);
+  // Only in the isolated UI homologation; source data is never rewritten.
+  // Scope list, count and all facet CTEs before pagination.
+  if(input.selectedBrandsOnly){
+    clauses.push(`lower(btrim(c.brand_raw)) = ANY(${add(SELECTED_BRAND_SOURCE_ALIASES)}::text[])`);
+  }
  if(input.colors?.some(id=>!colorFamily(id)))throw new ColorFilterError("INVALID_COLOR_FAMILY");
- if(input.brands?.length)clauses.push(`c.brand_normalized = ANY(${add(input.brands.map(fold))}::text[])`);if(input.colors?.length){clauses.push(`c.color_family_ids && ${add(input.colors)}::text[]`);clauses.push(`c.color_taxonomy_version=${add(COLOR_TAXONOMY_VERSION)}`);}if(input.audiences?.length)clauses.push(`c.audience_normalized = ANY(${add(input.audiences)}::text[])`);if(input.excludeAudiences?.length)clauses.push(`NOT (c.audience_normalized = ANY(${add(input.excludeAudiences)}::text[]))`);if(input.sizes?.length)clauses.push(`c.normalized_sizes && ${add(input.sizes)}::numeric[]`);if(input.activities?.length)clauses.push(`c.activities && ${add(input.activities)}::text[]`);if(input.styles?.length)clauses.push(`c.style = ANY(${add(input.styles)}::text[])`);
+ if(input.brands?.length){
+    if(input.selectedBrandsOnly){
+      const aliases=[...new Set(input.brands.flatMap(name=>
+        findSelectedBrandFromField(name)?.aliases.map(v=>v.toLocaleLowerCase("pt-BR").trim())??[]
+      ))];
+      clauses.push(aliases.length
+        ? `lower(btrim(c.brand_raw)) = ANY(${add(aliases)}::text[])`
+        : "false");
+    }else clauses.push(`c.brand_normalized = ANY(${add(input.brands.map(fold))}::text[])`);
+  }if(input.colors?.length){clauses.push(`c.color_family_ids && ${add(input.colors)}::text[]`);clauses.push(`c.color_taxonomy_version=${add(COLOR_TAXONOMY_VERSION)}`);}if(input.audiences?.length)clauses.push(`c.audience_normalized = ANY(${add(input.audiences)}::text[])`);if(input.excludeAudiences?.length)clauses.push(`NOT (c.audience_normalized = ANY(${add(input.excludeAudiences)}::text[]))`);if(input.sizes?.length)clauses.push(`c.normalized_sizes && ${add(input.sizes)}::numeric[]`);if(input.activities?.length)clauses.push(`c.activities && ${add(input.activities)}::text[]`);if(input.styles?.length)clauses.push(`c.style = ANY(${add(input.styles)}::text[])`);
  if(input.demographicVersion)clauses.push(`c.demographic_taxonomy_version=${add(input.demographicVersion)}`);
  if(input.genders?.length)clauses.push(`c.gender_normalized = ANY(${add(input.genders)}::text[])`);
  if(input.ageGroups?.length)clauses.push(`c.age_group_normalized = ANY(${add(input.ageGroups)}::text[])`);
