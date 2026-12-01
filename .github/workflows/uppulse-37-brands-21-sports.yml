@@ -23,6 +23,7 @@ on:
       - 'scripts/uppulse_codespace_agent.test.py'
       - 'scripts/uppulse_bridge_install.sh'
       - 'scripts/uppulse_preview_37_21_start.sh'
+      - 'scripts/uppulse_preview_37_21_refresh.sh'
       - 'package.json'
       - '.github/workflows/uppulse-37-brands-21-sports.yml'
   workflow_dispatch:
@@ -44,6 +45,7 @@ jobs:
           python3 scripts/uppulse_codespace_agent.test.py
           bash -n scripts/uppulse_bridge_install.sh
           bash -n scripts/uppulse_preview_37_21_start.sh
+          bash -n scripts/uppulse_preview_37_21_refresh.sh
       - run: npm ci
       - name: TypeScript
         run: npm run check
