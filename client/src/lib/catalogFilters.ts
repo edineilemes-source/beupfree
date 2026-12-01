@@ -508,7 +508,7 @@ export function computeCrossFacets(
     ),
     generos: genero.generos,
     idades: idade.idades,
-    modalidades: withSelected(modalidade.modalidades, filters.modalidade),
+    modalidades: modalidade.modalidades,
     tipos: withSelected(tipo.tipos, filters.tipo),
     avaliacoes: avaliacao.avaliacoes,
     priceMin: preco.priceMin,
@@ -540,6 +540,10 @@ export function preserveSelectedFacets(facets: CatalogFacets, filters: Pick<Cata
   for (const [facet, filter] of Object.entries(dimensions) as [keyof typeof dimensions, MultiFilterKey][]) {
     result[facet] = withSelected((facets[facet] ?? []).filter(item => item.count > 0 || filters[filter].includes(item.label)), filters[filter]);
   }
+  // Never add legacy or unknown sports into the customer-visible options.
+  result.modalidades=SPORT_FILTER_OPTIONS.map(label=>({
+    label,count:facets.modalidades.find(item=>item.label===label)?.count??0,
+  }));
   for (const [facet, dimension] of [["generos","genero"],["idades","idade"]] as const) {
     const selected=demographicSelection(dimension,filters[dimension]);
     result[facet]=demographicFacets(dimension,facets[facet]).filter(x=>x.count>0||selected.includes(x.value));
