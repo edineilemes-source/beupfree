@@ -4,8 +4,8 @@ import {compileProductName} from "./compiler";
 import {BRAND_VOCABULARY,FAMILY_VOCABULARY} from "./vocabulary";
 import {SELECTED_FOOTWEAR_BRANDS} from "./brand-policy";
 
-test("brand compiler recognizes all 28 selected structured brands, without inventing models",()=>{
-  assert.equal(BRAND_VOCABULARY.length,28);
+test("brand compiler recognizes all 37 selected structured brands, without inventing models",()=>{
+  assert.equal(BRAND_VOCABULARY.length,37);
   assert.equal(FAMILY_VOCABULARY.length,2);
   for(const brand of SELECTED_FOOTWEAR_BRANDS){
     const r=compileProductName("Calçado esportivo modelo para revisão",brand.canonical);
@@ -14,6 +14,19 @@ test("brand compiler recognizes all 28 selected structured brands, without inven
     assert.equal(r.canonicalName,null);
     assert.equal(r.candidateSignature,null);
     assert.equal(r.status,"UNRECOGNIZED");
+  }
+});
+test("new brand aliases use exact structural evidence; no cross-brand SKU linking",()=>{
+  for(const [alias,canonical] of [
+    ["Oakley","Oakley"],["Bull Terrier","Bull Terrier"],
+    ["Columbia","Columbia"],["Macboot","Macboot"],["QIX","Qix"],
+    ["Salomon","Salomon"],["North Face","The North Face"],
+    ["Timberland","Timberland"],["Lacoste","Lacoste"],
+  ] as const){
+    const value=compileProductName("Calçado esportivo de marca conhecida",alias);
+    assert.equal(value.brand,canonical);
+    assert.equal(value.candidateSignature,null);
+    assert.equal(value.canonicalName,null);
   }
 });
 test("short brand names need source evidence and never collide with ordinary words",()=>{
