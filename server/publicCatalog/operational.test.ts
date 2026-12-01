@@ -140,6 +140,7 @@ test("37-brand preview limits request scope, canonical facets and excludes old b
   const result=response();
   await handlers.list(request({marca:"Olympikus"}),result,()=>assert.fail());
   assert.equal(mocked.applied.selectedBrandsOnly,true);
+  assert.equal(result.body.selectedBrandPolicy,true);
   assert.equal(result.body.products[0].brand.name,"Olympikus");
   assert.equal(result.body.facets.brands.length,37);
   assert.equal(result.body.facets.brands.find((x:any)=>x.label==="Olympikus")?.count,10);
@@ -167,4 +168,32 @@ test("37-brand source allowlist is not applied to normal operational catalog",()
  assert.notEqual(operationalFilters({}).selectedBrandsOnly,true);
  const facets=publicFacets({brands:[{value:"Fora da lista",count:1}]});
  assert.deepEqual(facets.brands,[{label:"Fora da lista",count:1}]);
+});
+
+test("existing installed preview agent automatically activates 37-brand policy only on pinned 5015",()=>{
+ const saved={port:process.env.PORT,sha:process.env.UPPULSE_PREVIEW_SOURCE_SHA,
+  origin:process.env.UPPULSE_PUBLIC_CATALOG_SOURCE,
+  optIn:process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY};
+ try{
+  delete process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY;
+  process.env.PORT="5015";
+  process.env.UPPULSE_PREVIEW_SOURCE_SHA="b".repeat(40);
+  process.env.UPPULSE_PUBLIC_CATALOG_SOURCE="operational";
+  assert.equal(operationalFilters({}).selectedBrandsOnly,true);
+  process.env.PORT="5013";
+  assert.equal(operationalFilters({}).selectedBrandsOnly,false);
+  process.env.PORT="5015";
+  delete process.env.UPPULSE_PREVIEW_SOURCE_SHA;
+  assert.equal(operationalFilters({}).selectedBrandsOnly,false);
+  process.env.UPPULSE_PREVIEW_SOURCE_SHA="not-a-commit";
+  assert.equal(operationalFilters({}).selectedBrandsOnly,false);
+ }finally{
+  for(const [k,v] of Object.entries({
+   PORT:saved.port,UPPULSE_PREVIEW_SOURCE_SHA:saved.sha,
+   UPPULSE_PUBLIC_CATALOG_SOURCE:saved.origin,
+   UPPULSE_PREVIEW_BRAND_POLICY_ONLY:saved.optIn,
+  })){
+   if(v===undefined)delete process.env[k]; else process.env[k]=v;
+  }
+ }
 });
