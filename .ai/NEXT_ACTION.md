@@ -229,3 +229,11 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 - Nova ação recomendada: analisar apenas itens com `universe=SNEAKER_CONFIRMED`, `catalog_state=CATALOG_ELIGIBLE`, `available=true` usando projeção read-only, limites por loja, termos contextualizados por marca e testes negativos; não adicionar família automaticamente.
 - Propostas para revisão: Olympikus Eros, Versa, Challenger, Marte, Jogging; demais marcas Gel, Advantage, Carina, Racer e Court. Nomes de cor/categoria não são modelos por padrão.
 - Relatório atualizado: `docs/relatorios/MISSAO10_COMPILADOR_FEEDS_REAIS_SHADOW_20261130.md`.
+
+## Decisão vigente — Vitrine multiesportes com 28 marcas selecionadas (30/11/2026)
+- Operador ampliou seleção de 10 para **28 marcas**; lista completa, aliases e pistas esportivas em `shared/product-knowledge/brand-policy.ts`. `Six` não é sinônimo de `D'Six`; `On` e `361°` requerem provas de marca quando a menção é ambígua.
+- A V2 do compilador utiliza as 28 marcas em branch isolada `feat/uppulse-curadoria-28-marcas-multiesportes-20261130` / PR #129. CI do código **SUCCESS** em `46543296917`, SHA `1b4d19a803a63fa7d94f4cb844fddecb23c3916b` com TypeScript, unit e build.
+- Novo escopo inclui chuteiras de campo/society/futsal e calçados para basquete, quadra, padel, golfe, corrida etc. Excluir camisas, bolas, raquetes e equipamentos mesmo que sejam de marca selecionada.
+- **NÃO ATIVAR BLOQUEIO de marcas** antes de medir o catálogo elegível de cada fornecedor e separar calçados de outras categorias; registro e reconhecimento não são publicação.
+- Prioridade agora: auditoria READ ONLY sobre catálogo elegível por marca/loja/esporte/tamanho com distribuição de itens fora das 28; classificador multiesporte com testes de chuteira positiva e camisa negativa; desenho futuro de Curadoria de Marcas com revisão humana. Não mexer em preços, SKU, Master, importação ou Hostinger.
+- Relatório: `docs/relatorios/MISSAO10_CURADORIA_28_MARCAS_MULTIESPORTES_20261130.md`. Permanecem pendentes homologação visual, integração e merge dos PRs empilhados #125 → #127 → #129.
