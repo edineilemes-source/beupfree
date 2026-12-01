@@ -146,6 +146,11 @@ def db_url():
  container,address,port,database,username,password,_,_=catalog_database()
  return "postgresql://"+quote(username,safe="")+":"+quote(password,safe="")+"@"+address+":"+port+"/"+database
 def serve(sha,port,profile="basic",branch=BRANCH):
+ if branch==PREVIEW_37_BRANCH:
+  if port!=5015:raise RuntimeError("PREVIEW_37_PORT_NOT_ALLOWED")
+  container,_,dbport,database,_,_,_,_=catalog_database()
+  if container!="beupfree-catalog-pg17-audit" or dbport!="5436" or database!="uppulse_catalog":
+   raise RuntimeError("PREVIEW_VERIFIED_CLONE_REQUIRED")
  prior=own(port)
  if prior:
   if prior["commit"]==sha:return "Preview already running on port "+str(port)
