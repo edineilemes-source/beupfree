@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   SELECTED_FOOTWEAR_BRANDS, SUPPORTED_FOOTWEAR_CATEGORIES,
   findSelectedBrandFromField, evaluateSelectedBrand,
-  normalizeBrandPolicyName,
+  normalizeBrandPolicyName,selectedBrandFacets,selectedBrandNames,SELECTED_BRAND_SOURCE_ALIASES,
 } from "./brand-policy";
 
 test("exactly 10 initial, 18 previous and nine new owner-requested brands with no ambiguous duplicates",()=>{
@@ -101,4 +101,31 @@ test("supported sports are exactly the 21 owner-defined labels; no golf, padel o
   assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Six")?.sports.includes("Basquete"));
   assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Macboot")?.sports.includes("Pesca"));
   assert.ok(SELECTED_FOOTWEAR_BRANDS.find(x=>x.canonical==="Qix")?.sports.includes("Skate"));
+});
+
+test("canonical storefront brand facets contain exactly 37 selected names and aggregate aliases",()=>{
+ const source=[
+  {label:"Nike",count:7},
+  {label:"Olympikus",count:9},
+  {label:"Olimpikus",count:11},
+  {label:"The North Face",count:3},
+  {label:"North Face",count:4},
+  {label:"On Running",count:2},
+  {label:"D'Six",count:80},
+  {label:"Marca desconhecida",count:600},
+  {label:"",count:100},
+ ];
+ const facets=selectedBrandFacets(source);
+ assert.equal(facets.length,37);
+ assert.deepEqual(facets.map(x=>x.label),SELECTED_FOOTWEAR_BRANDS.map(x=>x.canonical));
+ assert.equal(facets.find(x=>x.label==="Olympikus")?.count,20);
+ assert.equal(facets.find(x=>x.label==="The North Face")?.count,7);
+ assert.equal(facets.find(x=>x.label==="On")?.count,2);
+ assert.equal(facets.find(x=>x.label==="Nike")?.count,7);
+ assert.equal(facets.find(x=>x.label==="Salomon")?.count,0);
+ assert.ok(!facets.some(x=>["D'Six","Marca desconhecida","Olimpikus"].includes(x.label)));
+ assert.deepEqual(selectedBrandNames(["Nike","NIKE","Olimpikus","XYZ","Six","D'Six"]),
+  ["Nike","Olympikus","Six"]);
+ assert.ok(SELECTED_BRAND_SOURCE_ALIASES.includes("bullterrier"));
+ assert.ok(!SELECTED_BRAND_SOURCE_ALIASES.includes("d'six"));
 });
