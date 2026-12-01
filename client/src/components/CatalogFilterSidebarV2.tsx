@@ -1,3 +1,4 @@
+import {selectedBrandFacets,findSelectedBrandFromField} from "@shared/product-knowledge/brand-policy";
 import {SPORT_FILTER_OPTIONS} from "@shared/product-knowledge/sports-taxonomy";
 import {demographicLabel, demographicSelection} from "@shared/demographicTaxonomy";
 import React, { useId, useState } from "react";
@@ -152,6 +153,7 @@ export default function CatalogFilterSidebar({
   onClearAll,
 }: Props) {
   const facets = preserveSelectedFacets(availableFacets, filters);
+  const curatedBrands=selectedBrandFacets(facets.brands);
   const sports=SPORT_FILTER_OPTIONS.map(label=>({
     label,count:facets.modalidades.find(x=>x.label===label)?.count??0,
   }));
@@ -171,10 +173,10 @@ export default function CatalogFilterSidebar({
   const priceChanged = filters.price !== null;
 
   const pinnedBrands = PINNED_BRANDS.map((brand) => {
-    const match = facets.brands.find((b) => isSameBrand(b.label, brand));
+    const match = curatedBrands.find((b) => isSameBrand(b.label, brand));
     return { label: match?.label ?? brand, count: match?.count ?? 0 };
   });
-  const otherBrands = facets.brands.filter(
+  const otherBrands = curatedBrands.filter(
     (b) => !PINNED_BRANDS.some((brand) => isSameBrand(b.label, brand)),
   );
   const brandQueryNormalized = normalizeBrand(brandQuery);
@@ -266,7 +268,7 @@ export default function CatalogFilterSidebar({
 
         {/* Marca */}
         <Section title="Marca">
-          {facets.brands.length > PINNED_BRANDS.length && (
+          {curatedBrands.length > PINNED_BRANDS.length && (
             <div className="relative mb-2">
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -284,7 +286,7 @@ export default function CatalogFilterSidebar({
                 key={b.label}
                 label={b.label}
                 count={b.count}
-                checked={filters.marca.includes(b.label)}
+                checked={filters.marca.some(v=>findSelectedBrandFromField(v)?.canonical===b.label)}
                 onToggle={() => onToggle("marca", b.label)}
                 testId={`filter-marca-${b.label}`}
               />
@@ -294,7 +296,7 @@ export default function CatalogFilterSidebar({
                 key={b.label}
                 label={b.label}
                 count={b.count}
-                checked={filters.marca.includes(b.label)}
+                checked={filters.marca.some(v=>findSelectedBrandFromField(v)?.canonical===b.label)}
                 onToggle={() => onToggle("marca", b.label)}
                 testId={`filter-marca-${b.label}`}
               />
