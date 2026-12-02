@@ -2,17 +2,17 @@ import {evaluateSelectedBrand,normalizeBrandPolicyName} from "./brand-policy";
 import {sportLabelsFromActivities,sportFromLegacyTitle,SPORT_FILTER_OPTIONS,type SportFilterLabel} from "./sports-taxonomy";
 import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
-import {findReviewedModelV3} from "./reviewedModelsV3";
+import {findReviewedModelV3,findReviewedCasualV3} from "./reviewedModelsV3";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.3-20261202";
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.4-20261202";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const nonFootwear=/\b(?:kit|packs?|camisas?|camisetas?|bolas?|raquetes?|meias?|bermudas?|mochilas?|bolsas?|bones?|sandalias?|chinelos?|sapatenis|sapato social|mocassins?)\b/;
-const nonFootwearPrefix=/^(?:(?:infantil|juvenil|adulto|masculino|feminino|unissex|bebe)\s+)*(?:kit|packs?|camisas?|camisetas?|calcas?|calcoes?|cuecas?|meias?|meiao|meioes|bermudas?|shorts?|regatas?|croppeds?|jaquetas?|moletons?|blusas?|agasalhos?|conjuntos?|mochilas?|malas?|bolsas?|bones?|buckets?|oculos|luvas?|caneleiras?|munhequeiras?|bolas?|raquetes?|chinelos?|sandalias?|papetes?|sapatenis|mocassins?|mai[oô]s?|sungas?|toucas?|garrafas?|porta chuteiras?)\b/;
+const nonFootwearPrefix=/^(?:(?:infantil|juvenil|adulto|masculino|feminino|unissex|bebe)\s+)*(?:kit|packs?|camisas?|camisetas?|calcas?|calcao|calcoes|cuecas?|meias?|meiao|meioes|bermudas?|shorts?|regatas?|croppeds?|jaquetas?|moletom|moletons|blusas?|polos?|tops?|bodys?|bodies|macacao|macacoes|bandeiras?|agasalhos?|conjuntos?|mochilas?|malas?|bolsas?|bones?|buckets?|oculos|luvas?|caneleiras?|munhequeiras?|bolas?|raquetes?|chinelos?|sandalias?|papetes?|sapatenis|mocassins?|mai[oô]s?|sungas?|toucas?|garrafas?|porta chuteiras?)\b/;
 const casual=/\b(?:casual|lifestyle|sportswear|streetwear|dia a dia|urbano)\b/;
 const heritage=/\b(?:air force 1|court vision|court borough|dunk low|dunk high|japan s|superstar|hoops classic|gamma force|ebernon|caven 2 0|rebound v6|chuck taylor all star)\b/;
-const stop=new Set("tenis sneakers sneaker calcado calcados chuteira chuteiras masculino masculina feminino feminina unissex unisex adulto infantil juvenil kids bebe corrida running caminhada walking treino training academia fitness basquete basketball futebol campo society futsal salao quadra tennis volei volleyball trilha trail skate aventura outdoor esporte esportivo esportiva performance para de do da e com sem leve confortavel original novo nova cor tamanho tam numero branco branca preto preta azul cinza verde vermelho vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor menino menina meninos meninas vinho rose turquesa grey gray black blue red pink green yellow orange brown chalk escuro clara claro escura agua".split(" "));
+const stop=new Set("tenis sneakers sneaker calcado calcados chuteira chuteiras masculino masculina feminino feminina unissex unisex adulto infantil juvenil kids bebe corrida running caminhada walking treino training academia fitness basquete basketball futebol campo society futsal salao quadra tennis volei volleyball trilha trail skate aventura outdoor esporte esportivo esportiva performance para de do da e com sem leve confortavel original novo nova cor tamanho tam numero branco branca preto preta azul cinza verde vermelho bordo violeta cobre vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor menino menina meninos meninas vinho rose turquesa grey gray black blue red pink green yellow orange brown chalk escuro clara claro escura agua".split(" "));
 function sportEvidence(input:V3Input):SportFilterLabel[]{
  const title=fold(input.name), codes=input.activities.map(x=>x.toUpperCase());
  const explicit=sportFromLegacyTitle(input.name);
@@ -64,14 +64,26 @@ export function evaluateV3(input:V3Input){
  if(nonFootwearPrefix.test(name))return result("EXCLUDED","NON_SPORT_SHOE_OR_KIT");
  if(input.universe==="NON_SNEAKER")return result("EXCLUDED","NON_SNEAKER");
  if(brand.status==="NOT_SELECTED")return result("EXCLUDED","BRAND_NOT_SELECTED");
- if(brand.status!=="SELECTED")return result("REVIEW",brand.reason);
  if(nonFootwear.test(name))return result("EXCLUDED","NON_SPORT_SHOE_OR_KIT");
- if(input.universe!=="SNEAKER_CONFIRMED"&&!/\bchuteiras?\b/.test(name))return result("REVIEW","FOOTWEAR_UNCERTAIN");
+ // Never override a conflicting or unselected structured brand.
+ if(brand.status!=="SELECTED"&&brand.reason!=="TITLE_ONLY_REQUIRES_REVIEW")return result("REVIEW",brand.reason);
+ const expression=brand.brand?extractModelV3(input,brand.brand):null;
+ const known=brand.brand?findReviewedModelV3(brand.brand,expression):undefined;
+ const negative=brand.brand?findReviewedCasualV3(brand.brand,expression):undefined;
+ const explicitShoe=/\b(?:tenis|sneakers?|chuteiras?)\b/.test(name);
+ if(negative&&explicitShoe)return result("EXCLUDED","MANUFACTURER_CASUAL_EVIDENCE");
+ // Exact model evidence plus an unambiguous title brand can support learning
+ // without inventing a structured source-brand value. No publication allowed.
  const sports=sportEvidence(input);
- if(heritage.test(name))return result("REVIEW","HERITAGE_MODEL_REQUIRES_EVIDENCE",sports);
+ if(brand.reason==="TITLE_ONLY_REQUIRES_REVIEW"){
+  if(known&&explicitShoe&&!casual.test(name)&&!heritage.test(name))
+   return result("ELIGIBLE","MANUFACTURER_MODEL_EVIDENCE",[...known.sports]);
+  return result("REVIEW",brand.reason);
+ }
+ if(input.universe!=="SNEAKER_CONFIRMED"&&!/\bchuteiras?\b/.test(name)&&!(known&&explicitShoe))return result("REVIEW","FOOTWEAR_UNCERTAIN");
+ if(heritage.test(name)||brand.brand==="Reebok"&&/\bclassic\b/.test(name))return result("REVIEW","HERITAGE_MODEL_REQUIRES_EVIDENCE",sports);
  if(casual.test(name))return result(sports.length?"REVIEW":"EXCLUDED",sports.length?"CASUAL_SPORT_CONFLICT":"CASUAL_ONLY",sports);
- const reviewed=brand.brand?findReviewedModelV3(brand.brand,extractModelV3(input,brand.brand)):undefined;
- if(reviewed)return result("ELIGIBLE","MANUFACTURER_MODEL_EVIDENCE",[...reviewed.sports]);
+ if(known)return result("ELIGIBLE","MANUFACTURER_MODEL_EVIDENCE",[...known.sports]);
  if(input.style==="LIFESTYLE"||input.style==="SPORTSWEAR"){
   if(!sports.length)return result("EXCLUDED","CASUAL_ONLY");
   return result("REVIEW","CASUAL_SPORT_CONFLICT",sports);
@@ -84,7 +96,7 @@ export function evaluateV3(input:V3Input){
 export function discoverV3(input:V3Input){
  const gate=evaluateV3(input);
  const v1=compileProductName(input.name,input.brand),v2=compileProductNameV2(input.name,input.brand);
- const base={...gate,v1Label:v1.canonicalName,v2Label:v2.decision==="PROPOSE_LABEL_ONLY"?v2.canonicalName:null,original:input.name,merchant:input.merchant,proposal:null as string|null,reviewedModel:null as ReturnType<typeof findReviewedModelV3>|null,proposalKind:"NONE" as "NONE"|"TITLE_HYPOTHESIS"|"REVIEWED_SEED",masterMergeAllowed:false as const,publishAllowed:false as const};
+ const base={...gate,brandEvidence:evaluateSelectedBrand({sourceBrand:input.brand,productTitle:input.name}).reason,v1Label:v1.canonicalName,v2Label:v2.decision==="PROPOSE_LABEL_ONLY"?v2.canonicalName:null,original:input.name,merchant:input.merchant,proposal:null as string|null,reviewedModel:null as ReturnType<typeof findReviewedModelV3>|null,proposalKind:"NONE" as "NONE"|"TITLE_HYPOTHESIS"|"REVIEWED_SEED",masterMergeAllowed:false as const,publishAllowed:false as const};
  if(gate.decision!=="ELIGIBLE"||!gate.brand)return base;
  const title=extractModelV3(input,gate.brand);
  if(!title)return base;
@@ -92,4 +104,12 @@ export function discoverV3(input:V3Input){
  if(reviewed&&gate.reason==="MANUFACTURER_MODEL_EVIDENCE")return {...base,proposal:reviewed.canonicalName,proposalKind:"REVIEWED_SEED" as const,reviewedModel:reviewed};
  const surface=gate.sports.filter(s=>s.startsWith("Futebol"));
  return {...base,proposal:gate.brand+" "+title+(surface.length===1?" · "+surface[0]:""),proposalKind:"TITLE_HYPOTHESIS" as const};
+}
+
+// An expression from an unresolved shoe is a research lead, never a proposed identity.
+export function reviewExpressionV3(input:V3Input,gate:ReturnType<typeof evaluateV3>):string|null{
+ if(gate.decision!=="REVIEW"||!gate.brand||gate.reason==="SOURCE_BRAND_TITLE_CONFLICT")return null;
+ if(!/\b(?:tenis|sneakers?|chuteiras?)\b/.test(fold(input.name)))return null;
+ const expression=extractModelV3(input,gate.brand);
+ return expression?gate.brand+" "+expression:null;
 }

@@ -60,3 +60,21 @@ test("Brazilian size suffix and hyphenated colors are metadata, not model genera
  assert.ok(x.proposal?.includes("Y-3.0"));
  assert.equal(discoverV3({...base,brand:"Reebok",name:"Tênis Reebok Nano X5 Preto"}).proposal,"Reebok Nano X5");
 });
+
+test("exact known model with title-only brand can be learned but never published",()=>{
+ const r=discoverV3({...base,name:"Tênis Asics Novablast 5 Masculino Roxo",brand:null,style:"UNKNOWN",activities:[],universe:"UNRESOLVED"});
+ assert.equal(r.proposal,"Asics Novablast 5");assert.equal(r.brandEvidence,"TITLE_ONLY_REQUIRES_REVIEW");assert.equal(r.publishAllowed,false);
+ assert.equal(discoverV3({...base,name:"Tênis Asics Novablast 6",brand:null}).decision,"REVIEW");
+ assert.notEqual(discoverV3({...base,name:"Tênis Asics Novablast 5",brand:"Nike"}).decision,"ELIGIBLE");
+ assert.notEqual(discoverV3({...base,name:"Camisa Asics Novablast 5",brand:null}).decision,"ELIGIBLE");
+ assert.notEqual(discoverV3({...base,name:"Tênis Asics Novablast 5 Casual",brand:null}).decision,"ELIGIBLE");
+});
+test("manufacturer negative evidence and ambiguous retro family",()=>{
+ assert.equal(evaluateV3({...base,brand:"Adidas",name:"Tênis Adidas VL Court 3.0 Sola Vulcanizada"}).reason,"MANUFACTURER_CASUAL_EVIDENCE");
+ assert.equal(evaluateV3({...base,brand:"Reebok",name:"Tênis Reebok Classic Leather"}).reason,"MANUFACTURER_CASUAL_EVIDENCE");
+ assert.equal(evaluateV3({...base,brand:"Reebok",name:"Tênis Reebok Classic"}).decision,"REVIEW");
+ assert.equal(discoverV3({...base,brand:null,name:"Tênis Nike Defy All Day Masculino Branco e Preto"}).proposal,"Nike Defy All Day");
+});
+test("singular apparel forms in real export",()=>{
+ for(const name of ["Calção Umbro Striker Premium Branco","Moletom Adidas Jamaica DNA Preto","Polo Fila Player F-BOX II Branca","Body São Paulo Shield Manga Longa","Macacão Palmeiras Curto Branco","Top Everlast Ever Cross Feminino Rosa e Preto"])assert.equal(evaluateV3({...base,name,brand:null}).decision,"EXCLUDED",name);
+});
