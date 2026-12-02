@@ -56,7 +56,7 @@ export function discoverV3(input:V3Input){
  if(gate.decision!=="ELIGIBLE"||!gate.brand)return base;
  // Retain the exact model expression including decimal/roman/version suffixes.
  // Drop only explicit metadata, recognized colors and a terminal size corroborated by projection.
- let words=normalized(input.name).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
+ let words:string[]=normalized(input.name).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
  const alias=fold(input.brand??gate.brand).split(" ");
  for(let i=0;i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);break;}
  const sizes=new Set((input.sizes??[]).map(x=>String(Number(x))));
