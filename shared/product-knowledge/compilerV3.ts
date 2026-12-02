@@ -3,14 +3,14 @@ import {sportLabelsFromActivities,sportFromLegacyTitle,SPORT_FILTER_OPTIONS,type
 import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.0-20261202";
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.1-20261202";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const nonFootwear=/\b(?:kit|packs?|camisas?|camisetas?|bolas?|raquetes?|meias?|bermudas?|mochilas?|bolsas?|bones?|sandalias?|chinelos?|sapatenis|sapato social|mocassins?)\b/;
 const casual=/\b(?:casual|lifestyle|sportswear|streetwear|dia a dia|urbano)\b/;
 const heritage=/\b(?:air force 1|court vision|court borough|dunk low|dunk high|japan s|superstar|hoops classic|gamma force|ebernon|caven 2 0|rebound v6|chuck taylor all star)\b/;
-const stop=new Set("tenis sneakers sneaker calcado calcados chuteira chuteiras masculino masculina feminino feminina unissex unisex adulto infantil juvenil kids bebe corrida running caminhada walking treino training academia fitness basquete basketball futebol campo society futsal salao quadra tennis volei volleyball trilha trail skate aventura outdoor esporte esportivo esportiva performance para de do da e com sem leve confortavel original novo nova cor tamanho tam numero branco branca preto preta azul cinza verde vermelho vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor".split(" "));
+const stop=new Set("tenis sneakers sneaker calcado calcados chuteira chuteiras masculino masculina feminino feminina unissex unisex adulto infantil juvenil kids bebe corrida running caminhada walking treino training academia fitness basquete basketball futebol campo society futsal salao quadra tennis volei volleyball trilha trail skate aventura outdoor esporte esportivo esportiva performance para de do da e com sem leve confortavel original novo nova cor tamanho tam numero branco branca preto preta azul cinza verde vermelho vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor menino menina meninos meninas vinho rose turquesa grey gray black blue red pink green yellow orange brown chalk escuro clara claro escura agua".split(" "));
 function sportEvidence(input:V3Input):SportFilterLabel[]{
  const title=fold(input.name), codes=input.activities.map(x=>x.toUpperCase());
  const explicit=sportFromLegacyTitle(input.name);
@@ -58,14 +58,24 @@ export function discoverV3(input:V3Input){
  // Drop only explicit metadata, recognized colors and a terminal size corroborated by projection.
  let words:string[]=normalized(input.name).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
  const alias=fold(input.brand??gate.brand).split(" ");
- for(let i=0;i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);break;}
+ for(let i=0;i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);i--;}
  const sizes=new Set((input.sizes??[]).map(x=>String(Number(x))));
  const colors=new Set((input.colors??[]).flatMap(x=>fold(x).split(" ")));
- words=words.filter((w,i)=>!(i===words.length-1&&/^\d{2}$/.test(w)&&sizes.has(w)&&words.length>2));
+ 
  words=words.filter((w,i,a)=>!(/^\d{2}$/.test(w)&&["tamanho","tam","numero"].includes(a[i-1]??"")));
- words=words.filter(w=>!stop.has(w)&&!colors.has(w)&&!(/^(?=.*[a-z])(?=.*\d)[a-z0-9-]{7,}$/.test(w)));
+ words=words.filter(w=>!stop.has(w)&&!colors.has(w)&&w!=="off-white");
+ // A bare final size is removable only with structured corroboration or the
+ // observed manufacturer title format. Keep a lone model number (e.g. 530).
+ const last=words.at(-1)??"";
+ if(words.length>1&&/^(?:1[6-9]|[2-4]\d)$/.test(last)&&
+   (sizes.has(last)||gate.brand==="Olympikus"&&/^Olympikus(?: BR)?$/i.test(input.merchant))&&
+   !(gate.brand==="Asics"&&words.length===2&&/^(?:nimbus|cumulus|kayano)$/.test(words[0])))words.pop();
+ // Do not silently delete alphanumeric model tokens: 1080V13 is not a SKU.
+ words=words.map(w=>w.replace(/^(\d{3,4})v(\d+)$/,"$1 v$2")).flatMap(w=>w.split(" "));
+ if(gate.brand==="Asics")words=words.flatMap(w=>w.startsWith("gel-")?w.split("-"):[w]);
  if(!words.length||words.length>10||!words.some(w=>/[a-z]/.test(w))&&words.length!==1)return base;
- const title=words.map(w=>w.replace(/^[a-z]/,c=>c.toUpperCase())).join(" ");
+ const title=words.map(w=>/^(?:ii|iii|iv|vi|vii|viii|ix|xi|xii|xxi|fg|mg|ag|sg|tf|ic|in|ll|rx|jr|kr\d+|v\d+)$/.test(w)?w.toUpperCase():w.replace(/^[a-z]/,c=>c.toUpperCase())).join(" ");
  if(/^\d{2}$/.test(title))return base;
- return {...base,proposal:gate.brand+" "+title,proposalKind:"TITLE_HYPOTHESIS" as const};
+ const surface=gate.sports.filter(s=>s.startsWith("Futebol"));
+ return {...base,proposal:gate.brand+" "+title+(surface.length===1?" · "+surface[0]:""),proposalKind:"TITLE_HYPOTHESIS" as const};
 }

@@ -19,3 +19,14 @@ test("decimal model, numeric model and verified terminal size",()=>{
  assert.equal(discoverV3({...base,brand:"New Balance",name:"Tênis New Balance 530 Corrida"}).proposal,"New Balance 530");
  assert.equal(discoverV3({...base,brand:"Adidas",name:"Tênis Adidas Lite Racer 4.0 Corrida 39",sizes:["39"]}).proposal,"Adidas Lite Racer 4.0");
 });
+
+test("real homologation regressions: repeated brand, model version, colors",()=>{
+ assert.equal(discoverV3({...base,name:"Tênis Asics Metarise 2 Masculino - Verde - Asics"}).proposal,"Asics Metarise 2");
+ assert.equal(discoverV3({...base,brand:"New Balance",name:"Tênis New Balance FreshFoam X 1080V13 Preto e Branco"}).proposal,"New Balance Freshfoam X 1080 V13");
+ assert.equal(discoverV3({...base,brand:"Olympikus",merchant:"Olympikus BR",name:"Tênis Olympikus Corre 5 34 Cinza"}).proposal,"Olympikus Corre 5");
+ assert.equal(discoverV3({...base,name:"Tênis Asics Gel-Excite 11 Feminino Azul"}).proposal,"Asics Gel Excite 11");
+});
+test("football surfaces remain separate",()=>{
+ const x={...base,brand:"Umbro",activities:["FOOTBALL"],name:"Chuteira Umbro Class Footballer Futsal"};
+ assert.notEqual(discoverV3(x).proposal,discoverV3({...x,name:"Chuteira Umbro Class Footballer Society"}).proposal);
+});
