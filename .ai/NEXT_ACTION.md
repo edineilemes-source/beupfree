@@ -265,3 +265,6 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 
 ## Compilador V3 — 02/12/2026
 Issue #152: usar GitHub diretamente, agente restrito para validação e preview, sem Codex manual. Primeira implementação V3 em homologação: gate esportivo 37/21, mineração de hipóteses da projeção integral, contagem separada fora da projeção, tela /compilador-v3 e exportação JSON. CI e auditoria real pendentes; biblioteca aprovada persistente, auditoria fora da projeção e precisão rotulada ainda não concluídas. Não alterar Master, ofertas, catálogo ou produção.
+
+## V3.1 homologado; V3.2 em implementação — 02/12/2026
+V3.1 CI 46924526805 e Issue #156 HTTP 200; JSON real confirmou 20604 inspecionados, 6192 elegíveis, 6180 propostas, 2005 expressões distintas, 357 em mais de uma loja (antes 263). V3.2 adiciona biblioteca versionada de 10 modelos com evidência pública do fabricante, associação exata por marca/modelo e esporte, e auditoria separada de todos os produtos fora da projeção usando campos existentes do cadastro (não feed bruto). Não publicar raw, não alterar Master/ofertas, sem migração. A biblioteca não prova equivalência de SKU. Precisão independente e ampliação da biblioteca, validação do feed bruto, CI e homologação V3.2 pendentes. Manter preview anterior até CI verde. Acionar GitHub Issues agente, não pedir comandos manuais.

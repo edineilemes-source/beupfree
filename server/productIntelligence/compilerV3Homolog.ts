@@ -3,6 +3,9 @@ import pg from "pg";
 import {compilerV2PreviewAllowed,type CompilerV2ReadClient} from "./compilerV2Homolog";
 import {discoverV3,COMPILER_V3_VERSION} from "../../shared/product-knowledge/compilerV3";
 
+import {classifyProductTaxonomy} from "../integrations/awin/productTaxonomy";
+import {REVIEWED_MODELS_V3} from "../../shared/product-knowledge/reviewedModelsV3";
+export const V3_OUTSIDE_SQL="SELECT p.main_name AS name,b.name AS brand,cat.name AS category,p.usage_type,concat_ws(' ',p.short_description,p.detailed_description) AS description FROM products p LEFT JOIN brands b ON b.id=p.brand_id LEFT JOIN categories cat ON cat.id=p.main_category_id WHERE NOT EXISTS (SELECT 1 FROM catalog_search_products c WHERE c.product_id=p.id) ORDER BY p.id";
 export const V3_PROJECTION_SQL="SELECT c.product_name AS name,c.brand_raw AS brand,COALESCE(m.name,'SEM LOJA') AS merchant,c.universe,c.style,c.activities,c.normalized_sizes AS sizes,c.normalized_colors AS colors FROM catalog_search_products c LEFT JOIN commerce_merchants m ON m.id=c.merchant_id ORDER BY c.id";
 export async function auditCompilerV3(client:CompilerV2ReadClient){
  let begun=false;
@@ -12,9 +15,9 @@ export async function auditCompilerV3(client:CompilerV2ReadClient){
   const count=Number((await client.query("SELECT count(*)::text AS total FROM catalog_search_products")).rows[0]?.total);
   if(!Number.isSafeInteger(count)||count<0)throw Error("V3_INVALID_COUNT");
   await client.query("DECLARE v3_catalog NO SCROLL CURSOR FOR "+V3_PROJECTION_SQL);
-  const summary={inspected:0,eligible:0,excluded:0,review:0,v1:0,v2:0,v3:0};
+  const summary={inspected:0,eligible:0,excluded:0,review:0,v1:0,v2:0,v3:0,reviewed:0};
   const reasons=new Map<string,number>(),brands=new Map<string,number>(),sports=new Map<string,number>(),merchants=new Map<string,number>();
-  const candidates=new Map<string,{name:string;brand:string;records:number;merchants:Set<string>;sports:Set<string>}>();
+  const candidates=new Map<string,{name:string;brand:string;records:number;merchants:Set<string>;sports:Set<string>;reviewedRecords:number}>();
   const cases:ReturnType<typeof discoverV3>[]=[];
   const inc=(map:Map<string,number>,key:string)=>map.set(key,(map.get(key)??0)+1);
   for(;;){
@@ -29,10 +32,10 @@ export async function auditCompilerV3(client:CompilerV2ReadClient){
      summary.eligible++;inc(brands,r.brand??"");r.sports.forEach(s=>inc(sports,s));
      if(r.v1Label)summary.v1++;if(r.v2Label)summary.v2++;
      if(r.proposal){
-      summary.v3++;
+      summary.v3++;if(r.reviewedModel)summary.reviewed++;
       const key=r.proposal.toLowerCase();
-      const c=candidates.get(key)??{name:r.proposal,brand:r.brand??"",records:0,merchants:new Set<string>(),sports:new Set<string>()};
-      c.records++;c.merchants.add(r.merchant);r.sports.forEach(s=>c.sports.add(s));candidates.set(key,c);
+      const c=candidates.get(key)??{name:r.proposal,brand:r.brand??"",records:0,merchants:new Set<string>(),sports:new Set<string>(),reviewedRecords:0};
+      c.records++;if(r.reviewedModel)c.reviewedRecords++;c.merchants.add(r.merchant);r.sports.forEach(s=>c.sports.add(s));candidates.set(key,c);
      }
     }
     if(cases.length<200)cases.push(r);
@@ -41,9 +44,30 @@ export async function auditCompilerV3(client:CompilerV2ReadClient){
   if(summary.inspected!==count)throw Error("V3_COUNT_MISMATCH");
   const outside=Number((await client.query("SELECT count(*)::text AS total FROM products p WHERE NOT EXISTS (SELECT 1 FROM catalog_search_products c WHERE c.product_id=p.id)")).rows[0]?.total);
   if(!Number.isSafeInteger(outside)||outside<0)throw Error("V3_INVALID_OUTSIDE_COUNT");
+  await client.query("DECLARE v3_outside NO SCROLL CURSOR FOR "+V3_OUTSIDE_SQL);
+  const outsideSummary={inspected:0,eligible:0,excluded:0,review:0,proposals:0,reviewed:0};
+  const outsideReasons=new Map<string,number>();
+  const outsideCases:ReturnType<typeof discoverV3>[]=[];
+  const outsideCandidates=new Map<string,number>();
+  for(;;){
+   const {rows}=await client.query("FETCH FORWARD 500 FROM v3_outside");
+   if(!rows.length)break;
+   for(const row of rows){
+    const taxonomy=classifyProductTaxonomy({name:row.name,brand:row.brand,merchantCategory:row.category,productType:row.usage_type,description:row.description});
+    const r=discoverV3({name:String(row.name??""),brand:row.brand??null,merchant:"FORA_DA_PROJECAO",universe:taxonomy.universe,style:taxonomy.style,activities:taxonomy.activities});
+    outsideSummary.inspected++;inc(outsideReasons,r.reason);
+    if(r.decision==="ELIGIBLE")outsideSummary.eligible++;
+    else if(r.decision==="EXCLUDED")outsideSummary.excluded++;
+    else outsideSummary.review++;
+    if(r.proposal){outsideSummary.proposals++;inc(outsideCandidates,r.proposal);}
+    if(r.reviewedModel)outsideSummary.reviewed++;
+    if(outsideCases.length<200)outsideCases.push(r);
+   }
+  }
+  if(outsideSummary.inspected!==outside)throw Error("V3_OUTSIDE_COUNT_MISMATCH");
   await client.query("ROLLBACK");begun=false;
   const groups=(m:Map<string,number>)=>[...m].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
-  return {mode:"READ_ONLY_V3_PROJECTION" as const,version:COMPILER_V3_VERSION,summary,projectionTotal:count,projectionComplete:true,outsideProjectionProducts:outside,outsideProjectionInspected:false,caseSampleTruncated:summary.inspected>cases.length,cases,reasons:groups(reasons),brands:groups(brands),sports:groups(sports),merchants:groups(merchants),candidates:[...candidates.values()].map(c=>({...c,merchants:[...c.merchants].sort(),sports:[...c.sports].sort(),approval:"UNREVIEWED"})).sort((a,b)=>b.records-a.records||a.name.localeCompare(b.name)),approvedFamilies:0,precisionMeasured:false,masterWrites:0,offerWrites:0,merged:0,published:0};
+  return {mode:"READ_ONLY_V3_PROJECTION" as const,version:COMPILER_V3_VERSION,summary,projectionTotal:count,projectionComplete:true,outsideProjectionProducts:outside,outsideProjectionInspected:true,outsideSummary,outsideReasons:groups(outsideReasons),outsideCandidates:groups(outsideCandidates),outsideCases,outsideCaseSampleTruncated:outside>outsideCases.length,outsideEvidence:"PRODUCT_MASTER_FIELDS_ONLY_NOT_RAW_FEED",reviewedModels:REVIEWED_MODELS_V3,reviewedModelCount:REVIEWED_MODELS_V3.length,caseSampleTruncated:summary.inspected>cases.length,cases,reasons:groups(reasons),brands:groups(brands),sports:groups(sports),merchants:groups(merchants),candidates:[...candidates.values()].map(c=>({...c,merchants:[...c.merchants].sort(),sports:[...c.sports].sort(),approval:c.reviewedRecords===c.records?"MODEL_EVIDENCE_VERIFIED":c.reviewedRecords?"MIXED_EVIDENCE":"UNREVIEWED"})).sort((a,b)=>b.records-a.records||a.name.localeCompare(b.name)),approvedFamilies:0,precisionMeasured:false,masterWrites:0,offerWrites:0,merged:0,published:0};
  }finally{if(begun){try{await client.query("ROLLBACK")}catch{}}client.release?.();}
 }
 export function createCompilerV3HomologRouter(env:NodeJS.ProcessEnv=process.env){

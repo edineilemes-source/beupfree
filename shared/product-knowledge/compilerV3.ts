@@ -2,8 +2,9 @@ import {evaluateSelectedBrand,normalizeBrandPolicyName} from "./brand-policy";
 import {sportLabelsFromActivities,sportFromLegacyTitle,SPORT_FILTER_OPTIONS,type SportFilterLabel} from "./sports-taxonomy";
 import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
+import {findReviewedModelV3} from "./reviewedModelsV3";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.1-20261202";
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.2-20261202";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
@@ -28,6 +29,31 @@ function sportEvidence(input:V3Input):SportFilterLabel[]{
  }else if(explicit)sports.push(explicit);
  return SPORT_FILTER_OPTIONS.filter(x=>sports.includes(x));
 }
+function extractModelV3(input:V3Input,brand:string):string|null{
+ // Retain the exact model expression including decimal/roman/version suffixes.
+ // Drop only explicit metadata, recognized colors and a terminal size corroborated by projection.
+ let words:string[]=normalized(input.name).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
+ const alias=fold(input.brand??brand).split(" ").filter(Boolean);
+ for(let i=0;alias.length&&i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);i--;}
+ const sizes=new Set((input.sizes??[]).map(x=>String(Number(x))));
+ const colors=new Set((input.colors??[]).flatMap(x=>fold(x).split(" ")));
+ 
+ words=words.filter((w,i,a)=>!(/^\d{2}$/.test(w)&&["tamanho","tam","numero"].includes(a[i-1]??"")));
+ words=words.filter(w=>!stop.has(w)&&!colors.has(w)&&w!=="off-white");
+ // A bare final size is removable only with structured corroboration or the
+ // observed manufacturer title format. Keep a lone model number (e.g. 530).
+ const last=words.at(-1)??"";
+ if(words.length>1&&/^(?:1[6-9]|[2-4]\d)$/.test(last)&&
+   (sizes.has(last)||brand==="Olympikus"&&/^Olympikus(?: BR)?$/i.test(input.merchant))&&
+   !(brand==="Asics"&&/^(?:gel[- ]?(?:nimbus|cumulus|kayano)|gel (?:nimbus|cumulus|kayano))$/.test(words.slice(0,-1).join(" "))))words.pop();
+ // Do not silently delete alphanumeric model tokens: 1080V13 is not a SKU.
+ words=words.map(w=>w.replace(/^(\d{3,4})v(\d+)$/,"$1 v$2")).flatMap(w=>w.split(" "));
+ if(brand==="Asics")words=words.flatMap(w=>w.startsWith("gel-")?w.split("-"):[w]);
+ if(!words.length||words.length>10||!words.some(w=>/[a-z]/.test(w))&&words.length!==1)return null;
+ const title=words.map(w=>/^(?:ii|iii|iv|vi|vii|viii|ix|xi|xii|xxi|fg|mg|ag|sg|tf|ic|in|ll|rx|jr|kr\d+|v\d+)$/.test(w)?w.toUpperCase():w.replace(/^[a-z]/,c=>c.toUpperCase())).join(" ");
+ if(/^\d{2}$/.test(title))return null;
+ return title;
+}
 export function evaluateV3(input:V3Input){
  const name=fold(input.name);
  const brand=evaluateSelectedBrand({sourceBrand:input.brand,productTitle:input.name});
@@ -39,11 +65,13 @@ export function evaluateV3(input:V3Input){
  if(input.universe!=="SNEAKER_CONFIRMED"&&!/\bchuteiras?\b/.test(name))return result("REVIEW","FOOTWEAR_UNCERTAIN");
  const sports=sportEvidence(input);
  if(heritage.test(name))return result("REVIEW","HERITAGE_MODEL_REQUIRES_EVIDENCE",sports);
+ if(casual.test(name))return result(sports.length?"REVIEW":"EXCLUDED",sports.length?"CASUAL_SPORT_CONFLICT":"CASUAL_ONLY",sports);
+ const reviewed=brand.brand?findReviewedModelV3(brand.brand,extractModelV3(input,brand.brand)):undefined;
+ if(reviewed)return result("ELIGIBLE","MANUFACTURER_MODEL_EVIDENCE",[...reviewed.sports]);
  if(input.style==="LIFESTYLE"||input.style==="SPORTSWEAR"){
   if(!sports.length)return result("EXCLUDED","CASUAL_ONLY");
   return result("REVIEW","CASUAL_SPORT_CONFLICT",sports);
  }
- if(casual.test(name))return result(sports.length?"REVIEW":"EXCLUDED",sports.length?"CASUAL_SPORT_CONFLICT":"CASUAL_ONLY",sports);
  if(!sports.length)return result("REVIEW","SPORT_NOT_CONFIRMED");
  if(input.style!=="PERFORMANCE"&&input.style!=="HYBRID"&&!sportFromLegacyTitle(input.name)&&!/\bchuteiras?\b/.test(name))return result("REVIEW","PURPOSE_NOT_CONFIRMED",sports);
  return result("ELIGIBLE","SPORT_EVIDENCE",sports);
@@ -52,30 +80,12 @@ export function evaluateV3(input:V3Input){
 export function discoverV3(input:V3Input){
  const gate=evaluateV3(input);
  const v1=compileProductName(input.name,input.brand),v2=compileProductNameV2(input.name,input.brand);
- const base={...gate,v1Label:v1.canonicalName,v2Label:v2.decision==="PROPOSE_LABEL_ONLY"?v2.canonicalName:null,original:input.name,merchant:input.merchant,proposal:null as string|null,proposalKind:"NONE" as "NONE"|"TITLE_HYPOTHESIS"|"REVIEWED_SEED",masterMergeAllowed:false as const,publishAllowed:false as const};
+ const base={...gate,v1Label:v1.canonicalName,v2Label:v2.decision==="PROPOSE_LABEL_ONLY"?v2.canonicalName:null,original:input.name,merchant:input.merchant,proposal:null as string|null,reviewedModel:null as ReturnType<typeof findReviewedModelV3>|null,proposalKind:"NONE" as "NONE"|"TITLE_HYPOTHESIS"|"REVIEWED_SEED",masterMergeAllowed:false as const,publishAllowed:false as const};
  if(gate.decision!=="ELIGIBLE"||!gate.brand)return base;
- // Retain the exact model expression including decimal/roman/version suffixes.
- // Drop only explicit metadata, recognized colors and a terminal size corroborated by projection.
- let words:string[]=normalized(input.name).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
- const alias=fold(input.brand??gate.brand).split(" ");
- for(let i=0;i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);i--;}
- const sizes=new Set((input.sizes??[]).map(x=>String(Number(x))));
- const colors=new Set((input.colors??[]).flatMap(x=>fold(x).split(" ")));
- 
- words=words.filter((w,i,a)=>!(/^\d{2}$/.test(w)&&["tamanho","tam","numero"].includes(a[i-1]??"")));
- words=words.filter(w=>!stop.has(w)&&!colors.has(w)&&w!=="off-white");
- // A bare final size is removable only with structured corroboration or the
- // observed manufacturer title format. Keep a lone model number (e.g. 530).
- const last=words.at(-1)??"";
- if(words.length>1&&/^(?:1[6-9]|[2-4]\d)$/.test(last)&&
-   (sizes.has(last)||gate.brand==="Olympikus"&&/^Olympikus(?: BR)?$/i.test(input.merchant))&&
-   !(gate.brand==="Asics"&&words.length===2&&/^(?:nimbus|cumulus|kayano)$/.test(words[0])))words.pop();
- // Do not silently delete alphanumeric model tokens: 1080V13 is not a SKU.
- words=words.map(w=>w.replace(/^(\d{3,4})v(\d+)$/,"$1 v$2")).flatMap(w=>w.split(" "));
- if(gate.brand==="Asics")words=words.flatMap(w=>w.startsWith("gel-")?w.split("-"):[w]);
- if(!words.length||words.length>10||!words.some(w=>/[a-z]/.test(w))&&words.length!==1)return base;
- const title=words.map(w=>/^(?:ii|iii|iv|vi|vii|viii|ix|xi|xii|xxi|fg|mg|ag|sg|tf|ic|in|ll|rx|jr|kr\d+|v\d+)$/.test(w)?w.toUpperCase():w.replace(/^[a-z]/,c=>c.toUpperCase())).join(" ");
- if(/^\d{2}$/.test(title))return base;
+ const title=extractModelV3(input,gate.brand);
+ if(!title)return base;
+ const reviewed=findReviewedModelV3(gate.brand,title);
+ if(reviewed&&gate.reason==="MANUFACTURER_MODEL_EVIDENCE")return {...base,proposal:reviewed.canonicalName,proposalKind:"REVIEWED_SEED" as const,reviewedModel:reviewed};
  const surface=gate.sports.filter(s=>s.startsWith("Futebol"));
  return {...base,proposal:gate.brand+" "+title+(surface.length===1?" · "+surface[0]:""),proposalKind:"TITLE_HYPOTHESIS" as const};
 }

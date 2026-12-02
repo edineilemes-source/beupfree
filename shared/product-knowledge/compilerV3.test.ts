@@ -22,11 +22,25 @@ test("decimal model, numeric model and verified terminal size",()=>{
 
 test("real homologation regressions: repeated brand, model version, colors",()=>{
  assert.equal(discoverV3({...base,name:"Tênis Asics Metarise 2 Masculino - Verde - Asics"}).proposal,"Asics Metarise 2");
- assert.equal(discoverV3({...base,brand:"New Balance",name:"Tênis New Balance FreshFoam X 1080V13 Preto e Branco"}).proposal,"New Balance Freshfoam X 1080 V13");
+ assert.equal(discoverV3({...base,brand:"New Balance",name:"Tênis New Balance FreshFoam X 1080V13 Preto e Branco"}).proposal,"New Balance Fresh Foam X 1080 V13");
  assert.equal(discoverV3({...base,brand:"Olympikus",merchant:"Olympikus BR",name:"Tênis Olympikus Corre 5 34 Cinza"}).proposal,"Olympikus Corre 5");
  assert.equal(discoverV3({...base,name:"Tênis Asics Gel-Excite 11 Feminino Azul"}).proposal,"Asics Gel Excite 11");
 });
 test("football surfaces remain separate",()=>{
  const x={...base,brand:"Umbro",activities:["FOOTBALL"],name:"Chuteira Umbro Class Footballer Futsal"};
  assert.notEqual(discoverV3(x).proposal,discoverV3({...x,name:"Chuteira Umbro Class Footballer Society"}).proposal);
+});
+
+test("manufacturer evidence corrects merchant sport and recovers known model without category",()=>{
+ const r=discoverV3({...base,brand:"Adidas",name:"Tênis Adidas Adizero Takumi Sen 10 Prata",activities:["TRAINING"]});
+ assert.equal(r.proposalKind,"REVIEWED_SEED");assert.deepEqual(r.sports,["Corrida e Caminhada"]);
+ const nb=discoverV3({...base,brand:"New Balance",name:"Tênis New Balance 1080v15 Masculino Preto",style:"UNKNOWN",activities:[]});
+ assert.equal(nb.proposal,"New Balance 1080 V15");assert.equal(nb.masterMergeAllowed,false);assert.ok(nb.reviewedModel?.source);
+ assert.notEqual(discoverV3({...base,brand:"New Balance",name:"Tênis New Balance 1080v16 Masculino Preto",style:"UNKNOWN",activities:[]}).proposalKind,"REVIEWED_SEED");
+ assert.equal(discoverV3({...base,brand:"New Balance",name:"Kit Tênis New Balance 1080 V15"}).decision,"EXCLUDED");
+ assert.notEqual(discoverV3({...base,brand:"New Balance",name:"Tênis New Balance 1080 V15 Casual"}).decision,"ELIGIBLE");
+});
+test("preserve running model generation even when it matches size",()=>{
+ const r=discoverV3({...base,name:"Tênis Asics Gel-Cumulus 28",sizes:["28"]});
+ assert.equal(r.proposal,"Asics Gel Cumulus 28");
 });
