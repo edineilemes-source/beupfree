@@ -24,7 +24,20 @@ flock -n 9 || { echo "UPPULSE_AUTOSTART_ALREADY_RUNNING";exit 0; }
 [[ ! -f "$state/autoresume-5015.disabled" ]] ||
  { echo "UPPULSE_AUTOSTART_DISABLED_BY_OWNER";exit 0; }
 is_listening(){ [[ -n "$(ss -ltnH sport = :$port 2>/dev/null)" ]]; }
-api_ok(){ [[ "$(curl -sS --max-time 7 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/products?limit=1" 2>/dev/null || true)" == "200" ]]; }
+api_ok(){
+  curl -fsS --max-time 9 "http://127.0.0.1:$port/api/products?limit=1" 2>/dev/null |
+    python3 -c '
+import json,sys
+try:d=json.load(sys.stdin)
+except (ValueError,UnicodeError):sys.exit(1)
+f=d.get("facets") or {}
+sys.exit(0 if d.get("catalogSource")=="operational" and
+ d.get("selectedBrandPolicy") is True and
+ d.get("demonstrative") is False and
+ len(f.get("brands") or [])==37 and
+ len(f.get("modalidades") or [])==21 else 1)
+' 2>/dev/null
+}
 if api_ok;then
  echo "UPPULSE_AUTOSTART_5015_READY: existing application HTTP 200"
  exit 0
@@ -80,9 +93,28 @@ bash "$ensure" >/dev/null ||
  { echo "UPPULSE_AUTOSTART_AGENT_RESTORE_FAILED";exit 2; }
 # A preexisting queue item for this exact commit must be reused; no new
 # duplicate Issue on simultaneous shell attach, and no command in Issue body.
-pending="$(gh issue list --repo "$repo" --state open --limit 100 --json title,body,number --jq   "[.[] | select(.title == \"[UPPULSE-AGENT] PREVIEW\" and (.body|contains(\"$remote_sha\")))] | length" 2>/dev/null || echo "unknown")"
-[[ "$pending" =~ ^[0-9]+$ ]] ||
+issues="$(gh issue list --repo "$repo" --state open --limit 100 --json title,body,number)" ||
  { echo "UPPULSE_AUTOSTART_QUEUE_CHECK_FAILED";exit 2; }
+queue="$(printf '%s' "$issues" | python3 -c '
+import json,sys
+sha=sys.argv[1]
+try:items=json.load(sys.stdin)
+except (ValueError,UnicodeError):sys.exit(2)
+current=0;other=0
+for item in items:
+ if item.get("title")!="[UPPULSE-AGENT] PREVIEW":continue
+ try:d=json.loads(item.get("body") or "{}")
+ except (TypeError,ValueError):continue
+ if d.get("port")!=5015:continue
+ if d.get("commit")==sha:current+=1
+ else:other+=1
+print(str(current)+" "+str(other))
+' "$remote_sha")" ||
+ { echo "UPPULSE_AUTOSTART_QUEUE_PARSE_FAILED";exit 2; }
+read -r pending other <<<"$queue"
+[[ "$pending" =~ ^[0-9]+$ && "$other" =~ ^[0-9]+$ ]] ||
+ { echo "UPPULSE_AUTOSTART_QUEUE_CHECK_FAILED";exit 2; }
+(( other == 0 )) || { echo "UPPULSE_AUTOSTART_OTHER_5015_PREVIEW_QUEUED";exit 2; }
 if (( pending == 0 ));then
  payload="$(printf '{"commit":"%s","branch":"%s","port":5015,"profile":"basic"}' "$remote_sha" "$branch")"
  issue="$(gh issue create --repo "$repo" --title "[UPPULSE-AGENT] PREVIEW" --body "$payload")" ||
