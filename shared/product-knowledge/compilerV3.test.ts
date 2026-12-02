@@ -44,3 +44,19 @@ test("preserve running model generation even when it matches size",()=>{
  const r=discoverV3({...base,name:"Tênis Asics Gel-Cumulus 28",sizes:["28"]});
  assert.equal(r.proposal,"Asics Gel Cumulus 28");
 });
+
+test("explicit non-footwear excluded even when brand is missing",()=>{
+ for(const name of ["Camisa Corinthians Bando De Loucos Preta","Camiseta Adidas Run It","Infantil - Kit 2 Pares Tênis E Sandália","Porta Chuteira PSG Y01 Preto","Meião Penalty Matís VIII"]){
+  assert.equal(evaluateV3({...base,name,brand:null}).decision,"EXCLUDED");
+ }
+ assert.equal(evaluateV3({...base,brand:null}).reason,"TITLE_ONLY_REQUIRES_REVIEW");
+});
+test("Brazilian size suffix and hyphenated colors are metadata, not model generation",()=>{
+ const r=discoverV3({...base,brand:"Adidas",name:"Tênis Masculino Corrida Duramo Sl 2 adidas Branco Liso 38 Br"});
+ assert.equal(r.proposal,"Adidas Duramo SL 2");
+ assert.equal(r.proposalKind,"REVIEWED_SEED");
+ const x=discoverV3({...base,brand:"Penalty",name:"Chuteira Penalty RX Locker Y-3.0 Branco-vermelho-preto Liso 44 Br Futsal",activities:["FUTSAL"]});
+ // Explicit size only at end; do not strip uncorroborated numbers elsewhere.
+ assert.ok(x.proposal?.includes("Y-3.0"));
+ assert.equal(discoverV3({...base,brand:"Reebok",name:"Tênis Reebok Nano X5 Preto"}).proposal,"Reebok Nano X5");
+});

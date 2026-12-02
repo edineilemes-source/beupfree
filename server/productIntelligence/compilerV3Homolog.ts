@@ -6,6 +6,8 @@ import {discoverV3,COMPILER_V3_VERSION} from "../../shared/product-knowledge/com
 import {classifyProductTaxonomy} from "../integrations/awin/productTaxonomy";
 import {REVIEWED_MODELS_V3} from "../../shared/product-knowledge/reviewedModelsV3";
 export const V3_OUTSIDE_SQL="SELECT p.main_name AS name,b.name AS brand,cat.name AS category,p.usage_type,concat_ws(' ',p.short_description,p.detailed_description) AS description FROM products p LEFT JOIN brands b ON b.id=p.brand_id LEFT JOIN categories cat ON cat.id=p.main_category_id WHERE NOT EXISTS (SELECT 1 FROM catalog_search_products c WHERE c.product_id=p.id) ORDER BY p.id";
+// All stored AWIN source rows, including records not linked to Master. No raw payload exported.
+export const V3_RAW_SQL="SELECT r.raw_payload AS payload,COALESCE(m.name,'SEM LOJA') AS merchant FROM commerce_raw_feed_items r JOIN commerce_providers p ON p.id=r.provider_id LEFT JOIN commerce_merchants m ON m.id=r.merchant_id WHERE p.code='awin' ORDER BY r.id";
 export const V3_PROJECTION_SQL="SELECT c.product_name AS name,c.brand_raw AS brand,COALESCE(m.name,'SEM LOJA') AS merchant,c.universe,c.style,c.activities,c.normalized_sizes AS sizes,c.normalized_colors AS colors FROM catalog_search_products c LEFT JOIN commerce_merchants m ON m.id=c.merchant_id ORDER BY c.id";
 export async function auditCompilerV3(client:CompilerV2ReadClient){
  let begun=false;
@@ -65,9 +67,32 @@ export async function auditCompilerV3(client:CompilerV2ReadClient){
    }
   }
   if(outsideSummary.inspected!==outside)throw Error("V3_OUTSIDE_COUNT_MISMATCH");
+  const rawTotal=Number((await client.query("SELECT count(*)::text AS total FROM commerce_raw_feed_items r JOIN commerce_providers p ON p.id=r.provider_id WHERE p.code='awin'")).rows[0]?.total);
+  if(!Number.isSafeInteger(rawTotal)||rawTotal<0)throw Error("V3_INVALID_RAW_COUNT");
+  await client.query("DECLARE v3_raw NO SCROLL CURSOR FOR "+V3_RAW_SQL);
+  const rawSummary={inspected:0,eligible:0,excluded:0,review:0,proposals:0,reviewed:0};
+  const rawReasons=new Map<string,number>(),rawMerchants=new Map<string,number>(),rawBrands=new Map<string,number>(),rawSports=new Map<string,number>();
+  for(;;){
+   const {rows}=await client.query("FETCH FORWARD 500 FROM v3_raw");
+   if(!rows.length)break;
+   for(const row of rows){
+    const p=row.payload??{};
+    const name=String(p.product_name||p.product_title||"");
+    const brand=typeof p.brand_name==="string"?p.brand_name:null;
+    const taxonomy=classifyProductTaxonomy({name,brand,merchantCategory:p.merchant_category,categoryPath:p.merchant_category_path,secondCategory:p.merchant_product_second_category,thirdCategory:p.merchant_product_third_category,productType:p.product_type,fashionCategory:p.fashion_category,description:p.description||p.product_short_description});
+    const r=discoverV3({name,brand,merchant:String(row.merchant??""),universe:taxonomy.universe,style:taxonomy.style,activities:taxonomy.activities,sizes:p.size?[String(p.size)]:[],colors:p.colour?[String(p.colour)]:[]});
+    rawSummary.inspected++;inc(rawReasons,r.reason);inc(rawMerchants,r.merchant);
+    if(r.decision==="ELIGIBLE"){rawSummary.eligible++;inc(rawBrands,r.brand??"");r.sports.forEach(s=>inc(rawSports,s));}
+    else if(r.decision==="EXCLUDED")rawSummary.excluded++;
+    else rawSummary.review++;
+    if(r.proposal)rawSummary.proposals++;
+    if(r.reviewedModel)rawSummary.reviewed++;
+   }
+  }
+  if(rawSummary.inspected!==rawTotal)throw Error("V3_RAW_COUNT_MISMATCH");
   await client.query("ROLLBACK");begun=false;
   const groups=(m:Map<string,number>)=>[...m].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
-  return {mode:"READ_ONLY_V3_PROJECTION" as const,version:COMPILER_V3_VERSION,summary,projectionTotal:count,projectionComplete:true,outsideProjectionProducts:outside,outsideProjectionInspected:true,outsideSummary,outsideReasons:groups(outsideReasons),outsideCandidates:groups(outsideCandidates),outsideCases,outsideCaseSampleTruncated:outside>outsideCases.length,outsideEvidence:"PRODUCT_MASTER_FIELDS_ONLY_NOT_RAW_FEED",reviewedModels:REVIEWED_MODELS_V3,reviewedModelCount:REVIEWED_MODELS_V3.length,caseSampleTruncated:summary.inspected>cases.length,cases,reasons:groups(reasons),brands:groups(brands),sports:groups(sports),merchants:groups(merchants),candidates:[...candidates.values()].map(c=>({...c,merchants:[...c.merchants].sort(),sports:[...c.sports].sort(),approval:c.reviewedRecords===c.records?"MODEL_EVIDENCE_VERIFIED":c.reviewedRecords?"MIXED_EVIDENCE":"UNREVIEWED"})).sort((a,b)=>b.records-a.records||a.name.localeCompare(b.name)),approvedFamilies:0,precisionMeasured:false,masterWrites:0,offerWrites:0,merged:0,published:0};
+  return {mode:"READ_ONLY_V3_PROJECTION" as const,version:COMPILER_V3_VERSION,rawTotal,rawComplete:true,rawSummary,rawReasons:groups(rawReasons),rawMerchants:groups(rawMerchants),rawBrands:groups(rawBrands),rawSports:groups(rawSports),rawEvidence:"STORED_AWIN_ROWS_NOT_UNIQUE_PRODUCTS_NOT_ADDITIVE",summary,projectionTotal:count,projectionComplete:true,outsideProjectionProducts:outside,outsideProjectionInspected:true,outsideSummary,outsideReasons:groups(outsideReasons),outsideCandidates:groups(outsideCandidates),outsideCases,outsideCaseSampleTruncated:outside>outsideCases.length,outsideEvidence:"PRODUCT_MASTER_FIELDS_ONLY_NOT_RAW_FEED",reviewedModels:REVIEWED_MODELS_V3,reviewedModelCount:REVIEWED_MODELS_V3.length,caseSampleTruncated:summary.inspected>cases.length,cases,reasons:groups(reasons),brands:groups(brands),sports:groups(sports),merchants:groups(merchants),candidates:[...candidates.values()].map(c=>({...c,merchants:[...c.merchants].sort(),sports:[...c.sports].sort(),approval:c.reviewedRecords===c.records?"MODEL_EVIDENCE_VERIFIED":c.reviewedRecords?"MIXED_EVIDENCE":"UNREVIEWED"})).sort((a,b)=>b.records-a.records||a.name.localeCompare(b.name)),approvedFamilies:0,precisionMeasured:false,masterWrites:0,offerWrites:0,merged:0,published:0};
  }finally{if(begun){try{await client.query("ROLLBACK")}catch{}}client.release?.();}
 }
 export function createCompilerV3HomologRouter(env:NodeJS.ProcessEnv=process.env){

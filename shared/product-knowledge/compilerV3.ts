@@ -4,11 +4,12 @@ import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
 import {findReviewedModelV3} from "./reviewedModelsV3";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.2-20261202";
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.3-20261202";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const nonFootwear=/\b(?:kit|packs?|camisas?|camisetas?|bolas?|raquetes?|meias?|bermudas?|mochilas?|bolsas?|bones?|sandalias?|chinelos?|sapatenis|sapato social|mocassins?)\b/;
+const nonFootwearPrefix=/^(?:(?:infantil|juvenil|adulto|masculino|feminino|unissex|bebe)\s+)*(?:kit|packs?|camisas?|camisetas?|calcas?|calcoes?|cuecas?|meias?|meioes?|bermudas?|shorts?|regatas?|croppeds?|jaquetas?|moletons?|blusas?|agasalhos?|conjuntos?|mochilas?|malas?|bolsas?|bones?|buckets?|oculos|luvas?|caneleiras?|munhequeiras?|bolas?|raquetes?|chinelos?|sandalias?|papetes?|sapatenis|mocassins?|mai[oô]s?|sungas?|toucas?|garrafas?|porta chuteiras?)\b/;
 const casual=/\b(?:casual|lifestyle|sportswear|streetwear|dia a dia|urbano)\b/;
 const heritage=/\b(?:air force 1|court vision|court borough|dunk low|dunk high|japan s|superstar|hoops classic|gamma force|ebernon|caven 2 0|rebound v6|chuck taylor all star)\b/;
 const stop=new Set("tenis sneakers sneaker calcado calcados chuteira chuteiras masculino masculina feminino feminina unissex unisex adulto infantil juvenil kids bebe corrida running caminhada walking treino training academia fitness basquete basketball futebol campo society futsal salao quadra tennis volei volleyball trilha trail skate aventura outdoor esporte esportivo esportiva performance para de do da e com sem leve confortavel original novo nova cor tamanho tam numero branco branca preto preta azul cinza verde vermelho vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor menino menina meninos meninas vinho rose turquesa grey gray black blue red pink green yellow orange brown chalk escuro clara claro escura agua".split(" "));
@@ -32,14 +33,16 @@ function sportEvidence(input:V3Input):SportFilterLabel[]{
 function extractModelV3(input:V3Input,brand:string):string|null{
  // Retain the exact model expression including decimal/roman/version suffixes.
  // Drop only explicit metadata, recognized colors and a terminal size corroborated by projection.
- let words:string[]=normalized(input.name).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
+ const titleWithoutExplicitSize=normalized(input.name).replace(/\b(?:1[5-9]|[2-4]\d|5[0-5])(?:[.,]5)?\s*br\s*$/,"").replace(/\b(?:liso|lisa|estampado|estampada|geometrico|geometrica)\s*$/,"");
+ let words:string[]=titleWithoutExplicitSize.match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
  const alias=fold(input.brand??brand).split(" ").filter(Boolean);
  for(let i=0;alias.length&&i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);i--;}
  const sizes=new Set((input.sizes??[]).map(x=>String(Number(x))));
  const colors=new Set((input.colors??[]).flatMap(x=>fold(x).split(" ")));
  
  words=words.filter((w,i,a)=>!(/^\d{2}$/.test(w)&&["tamanho","tam","numero"].includes(a[i-1]??"")));
- words=words.filter(w=>!stop.has(w)&&!colors.has(w)&&w!=="off-white");
+ words=words.filter(w=>!stop.has(w)&&!colors.has(w)&&w!=="off-white"&&!(w.includes("-")&&w.split("-").every(t=>stop.has(t)||colors.has(t))));
+ if(brand==="Adidas")words=words.map(w=>w.replace(/^(sl|rc)(\d+)$/,"$1 $2")).flatMap(w=>w.split(" "));
  // A bare final size is removable only with structured corroboration or the
  // observed manufacturer title format. Keep a lone model number (e.g. 530).
  const last=words.at(-1)??"";
@@ -50,7 +53,7 @@ function extractModelV3(input:V3Input,brand:string):string|null{
  words=words.map(w=>w.replace(/^(\d{3,4})v(\d+)$/,"$1 v$2")).flatMap(w=>w.split(" "));
  if(brand==="Asics")words=words.flatMap(w=>w.startsWith("gel-")?w.split("-"):[w]);
  if(!words.length||words.length>10||!words.some(w=>/[a-z]/.test(w))&&words.length!==1)return null;
- const title=words.map(w=>/^(?:ii|iii|iv|vi|vii|viii|ix|xi|xii|xxi|fg|mg|ag|sg|tf|ic|in|ll|rx|jr|kr\d+|v\d+)$/.test(w)?w.toUpperCase():w.replace(/^[a-z]/,c=>c.toUpperCase())).join(" ");
+ const title=words.map(w=>/^(?:sl|rc|ii|iii|iv|vi|vii|viii|ix|xi|xii|xxi|fg|mg|ag|sg|tf|ic|in|ll|rx|jr|kr\d+|v\d+)$/.test(w)?w.toUpperCase():w.replace(/^[a-z]/,c=>c.toUpperCase())).join(" ");
  if(/^\d{2}$/.test(title))return null;
  return title;
 }
@@ -58,10 +61,11 @@ export function evaluateV3(input:V3Input){
  const name=fold(input.name);
  const brand=evaluateSelectedBrand({sourceBrand:input.brand,productTitle:input.name});
  const result=(decision:"ELIGIBLE"|"EXCLUDED"|"REVIEW",reason:string,sports:SportFilterLabel[]=[])=>({decision,reason,brand:brand.brand,sports});
- if(brand.status==="NOT_SELECTED")return result("EXCLUDED","BRAND_NOT_SELECTED");
- if(brand.status!=="SELECTED")return result("REVIEW","BRAND_UNCERTAIN");
- if(nonFootwear.test(name))return result("EXCLUDED","NON_SPORT_SHOE_OR_KIT");
+ if(nonFootwearPrefix.test(name))return result("EXCLUDED","NON_SPORT_SHOE_OR_KIT");
  if(input.universe==="NON_SNEAKER")return result("EXCLUDED","NON_SNEAKER");
+ if(brand.status==="NOT_SELECTED")return result("EXCLUDED","BRAND_NOT_SELECTED");
+ if(brand.status!=="SELECTED")return result("REVIEW",brand.reason);
+ if(nonFootwear.test(name))return result("EXCLUDED","NON_SPORT_SHOE_OR_KIT");
  if(input.universe!=="SNEAKER_CONFIRMED"&&!/\bchuteiras?\b/.test(name))return result("REVIEW","FOOTWEAR_UNCERTAIN");
  const sports=sportEvidence(input);
  if(heritage.test(name))return result("REVIEW","HERITAGE_MODEL_REQUIRES_EVIDENCE",sports);
