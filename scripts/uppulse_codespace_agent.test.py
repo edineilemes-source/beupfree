@@ -136,6 +136,14 @@ class BridgeContract(unittest.TestCase):
    with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):
     bridge.serve(sha,5015,"basic",bridge.HOMOLOG_BRANCH)
    snapshot.assert_not_called()
+ def test_unified_homolog_name_audit_runs_only_pinned_read_only_branch(self):
+  sha="c"*40
+  body={"commit":sha,"branch":bridge.HOMOLOG_BRANCH}
+  self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps(body)),body)
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha,"branch":"main"}))
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha,"branch":bridge.PREVIEW_37_BRANCH}))
  def test_name_audit_requires_exact_sha_and_no_user_commands(self):
   sha="b"*40
   self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha})),{"commit":sha})
