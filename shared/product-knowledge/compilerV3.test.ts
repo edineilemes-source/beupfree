@@ -47,7 +47,7 @@ test("preserve running model generation even when it matches size",()=>{
 
 test("explicit non-footwear excluded even when brand is missing",()=>{
  for(const name of ["Camisa Corinthians Bando De Loucos Preta","Camiseta Adidas Run It","Infantil - Kit 2 Pares Tênis E Sandália","Porta Chuteira PSG Y01 Preto","Meião Penalty Matís VIII"]){
-  assert.equal(evaluateV3({...base,name,brand:null}).decision,"EXCLUDED");
+  assert.equal(evaluateV3({...base,name,brand:null}).decision,"EXCLUDED",name);
  }
  assert.equal(evaluateV3({...base,brand:null}).reason,"TITLE_ONLY_REQUIRES_REVIEW");
 });
