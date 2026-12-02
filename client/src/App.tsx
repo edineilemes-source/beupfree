@@ -21,6 +21,7 @@ import Contact from "@/pages/Contact";
 import { PUBLIC_DEMO_MODE } from "@/lib/publicDemo";
 import ScrollToTop from "@/components/ScrollToTop";
 import CatalogPreview from "@/pages/CatalogPreview";
+import HomologacaoGeral from "@/pages/HomologacaoGeral";
 
 const CATALOG_PREVIEW_ENABLED = import.meta.env.UPPULSE_CATALOG_PREVIEW_ENABLED === "true";
 
@@ -41,6 +42,7 @@ function Router() {
       {!PUBLIC_DEMO_MODE && <Route path="/admin/curadoria/feeds" component={AwinFeedUpload} />}
       {!PUBLIC_DEMO_MODE && <Route path="/triagem" component={AdminTriagem} />}
       <Route path="/catalogo-v2" component={CatalogV2} />
+      {import.meta.env.DEV && import.meta.env.VITE_UPPULSE_37_PREVIEW === "true" && <Route path="/homologacao" component={HomologacaoGeral} />}
       {CATALOG_PREVIEW_ENABLED && <Route path="/dev/catalogo-dafiti" component={CatalogPreview} />}
       <Route component={NotFound} />
     </Switch>
