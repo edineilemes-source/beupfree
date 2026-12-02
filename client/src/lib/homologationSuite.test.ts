@@ -22,7 +22,7 @@ test("one inventory includes all consolidated and pending business areas, withou
   assert.ok(HOMOLOGATION_CASES.filter(x=>x.mode==="assisted").length>=10);
 });
 
-test("single run is entirely read-only, checks real API facets and rejects unknown sport and brand",async()=>{
+test("single run uses same-origin forwarded-port auth without write requests or external endpoints",async()=>{
   const seen:string[]=[];
   const product={
     id:"p1",mainName:"Olympikus Corre 4",demonstrative:false,
@@ -42,7 +42,7 @@ test("single run is entirely read-only, checks real API facets and rejects unkno
   const fake=async (input:RequestInfo|URL,init?:RequestInit)=>{
     const url=String(input);seen.push(url);
     assert.equal(init?.method,"GET");
-    assert.equal(init?.credentials,"omit");
+    assert.equal(init?.credentials,"same-origin");
     let status=200,data:any=payload;
     if(url.includes("modalidade=Golfe")||url.includes("marca=Marca%20Nao"))data={...payload,total:0,products:[]};
     if(url.includes("limit=2&offset=2"))data={...payload,limit:2};
@@ -51,6 +51,7 @@ test("single run is entirely read-only, checks real API facets and rejects unkno
     return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json"}});
   };
   const results=await runHomologationReadOnly(fake as typeof fetch);
+  assert.ok(seen.every(url=>url.startsWith("/api/")),"all GET URLs must be relative same-origin paths");
   const failures=results.filter(x=>x.status==="failed");
   assert.deepEqual(failures,[],JSON.stringify(failures));
   for(const id of ["env","brands","sports","prices","sports-invalid","brand-invalid",
