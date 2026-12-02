@@ -88,6 +88,54 @@ class BridgeContract(unittest.TestCase):
    with self.assertRaisesRegex(RuntimeError,"PREVIEW_37_PORT_NOT_ALLOWED"):
     bridge.serve(sha,5013,"basic",bridge.PREVIEW_37_BRANCH)
    snapshot.assert_not_called()
+ def test_unified_homolog_branch_locked_to_port_5015_and_validated_sha(self):
+  sha="c"*40
+  for action,body in [
+   ("PREVIEW",{"commit":sha,"port":5015,"profile":"basic","branch":bridge.HOMOLOG_BRANCH}),
+   ("VALIDAR",{"commit":sha,"profile":"unit","branch":bridge.HOMOLOG_BRANCH}),
+  ]:
+   self.assertEqual(bridge.parse(action,json.dumps(body)),body)
+  for body in [
+   {"commit":sha,"port":5013,"branch":bridge.HOMOLOG_BRANCH},
+   {"commit":sha,"port":5011,"branch":bridge.HOMOLOG_BRANCH},
+   {"commit":sha,"port":5015,"branch":"main"},
+   {"commit":sha,"port":5015,"branch":bridge.AUDIT_BRANCH},
+   {"commit":sha,"port":5015,"branch":bridge.HOMOLOG_BRANCH,"command":"rm -rf /"},
+  ]:
+   with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(body))
+  with self.assertRaises(ValueError):
+   bridge.parse("VALIDAR",json.dumps({"commit":sha,"branch":"main"}))
+ def test_worktree_audit_empty_args_only_and_no_local_modification(self):
+  self.assertEqual(bridge.parse("AUDITAR_WORKTREE","{}"),{})
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_WORKTREE",'{"include_contents":true}')
+  calls=[]
+  def cmd(argv,**kwargs):
+   calls.append(argv)
+   if argv[:3]==["git","rev-parse","HEAD"]:return "a"*40
+   if argv[:3]==["git","ls-remote","origin"]:return "b"*40+"\trefs/heads/feat/uppulse-missao10-supercatalogo"
+   if argv[:3]==["git","status","--porcelain=v1"]:
+    return " M client/src/App.tsx\\n?? .env.local\\n?? scripts/local_patch.ts"
+   raise RuntimeError("UNKNOWN_COMMAND")
+  with patch.object(bridge,"cmd",side_effect=cmd):
+   result=bridge.execute("AUDITAR_WORKTREE",{})
+   self.assertIn("changed_tracked=1",result)
+   self.assertIn("untracked=2",result)
+   self.assertIn("client/src/App.tsx",result)
+   self.assertIn("scripts/local_patch.ts",result)
+   self.assertNotIn(".env.local",result)
+   self.assertIn("<sensitive-name-hidden>",result)
+   self.assertTrue(all(argv[0]=="git" for argv in calls))
+   self.assertFalse(any("checkout" in argv or "reset" in argv or "clean" in argv for argv in calls))
+ def test_unified_homolog_uses_verified_clone_before_preview_snapshot(self):
+  sha="c"*40
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17","127.0.0.1","5435",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):
+    bridge.serve(sha,5015,"basic",bridge.HOMOLOG_BRANCH)
+   snapshot.assert_not_called()
  def test_name_audit_requires_exact_sha_and_no_user_commands(self):
   sha="b"*40
   self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha})),{"commit":sha})
