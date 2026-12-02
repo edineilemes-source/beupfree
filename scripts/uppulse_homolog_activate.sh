@@ -68,7 +68,7 @@ issue_wait "$validation" "profile passed"
 
 stop="$(issue_start 'PARAR PREVIEW' '{"port":5015}')"
 echo "HOMOLOG_OLD_PREVIEW_STOP: $stop"
-issue_wait "$stop" "preview"
+issue_wait "$stop" ""
 
 # Some stopped previews report no managed process, also valid.
 # The only safe resume condition is that the port is actually vacant.
