@@ -27,6 +27,9 @@ jobs:
           python3 scripts/uppulse_codespace_agent.test.py
           bash -n scripts/uppulse_bridge_install.sh
           bash -n scripts/uppulse_homolog_activate.sh
+          bash -n scripts/uppulse_homolog_autoresume_5015.sh
+          bash -n scripts/uppulse_homolog_autostart_install.sh
+          python3 scripts/uppulse_homolog_autostart.test.py
       - name: Dependencies from lockfile
         run: npm ci
       - name: TypeScript
