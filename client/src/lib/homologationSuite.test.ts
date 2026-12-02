@@ -12,7 +12,7 @@ test("one inventory includes all consolidated and pending business areas, withou
   assert.ok(HOMOLOGATION_CASES.length>=45);
   const ids=HOMOLOGATION_CASES.map(x=>x.id);
   assert.equal(new Set(ids).size,ids.length);
-  for(const id of ["compiler","alias","query","shadow-v2","shadow-v21","cross-store-auto",
+  for(const id of ["compiler","compiler-v2","alias","query","shadow-v2","shadow-v21","cross-store-auto",
     "staging","publication","master-review","organizer","comparison","worth","favorites",
     "assistant","price-history","alert","personal","influencers","repo-worktree",
     "backup","devcontainer","hostinger","brand-ingest","coverage-sports"]){
@@ -49,6 +49,11 @@ test("single run uses same-origin forwarded-port auth without write requests or 
     if(url.includes("limit=2&offset=2"))data={...payload,limit:2};
     if(url==="/api/products/p1")data={...product};
     if(url==="/api/admin/awin-feeds/status"){status=403;data={error:"restricted"}}
+    if(url==="/api/homolog/compiler-v2?limit=40")data={
+      mode:"READ_ONLY_ELIGIBLE_CATALOG_V2",sampleOnly:true,
+      masterWrites:0,offerWrites:0,merged:0,published:0,
+      cases:[{original:"Olympikus Corre Vento 3"}],summary:{inspected:1}
+    };
     return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json"}});
   };
   const results=await runHomologationReadOnly(fake as typeof fetch);
@@ -56,7 +61,7 @@ test("single run uses same-origin forwarded-port auth without write requests or 
   const failures=results.filter(x=>x.status==="failed");
   assert.deepEqual(failures,[],JSON.stringify(failures));
   for(const id of ["env","brands","sports","prices","sports-invalid","brand-invalid",
-    "detail","safe-admin","compiler","alias","query"]){
+    "detail","safe-admin","compiler","compiler-v2","alias","query"]){
     assert.equal(results.find(x=>x.id===id)?.status,"passed",id);
   }
   assert.ok(seen.length>=6);
@@ -97,6 +102,6 @@ test("report carries authoritative execution state instead of disguising unrun c
   }));
   const complete=completeHomologationReport(enough,{},{});
   assert.equal(complete.executionState,"completed");
-  assert.equal(complete.automaticChecksCount,17);
-  assert.equal(complete.cases.length,49);
+  assert.equal(complete.automaticChecksCount,18);
+  assert.equal(complete.cases.length,50);
 });
