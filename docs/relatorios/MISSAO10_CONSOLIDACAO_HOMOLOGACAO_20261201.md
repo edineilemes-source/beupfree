@@ -21,6 +21,14 @@ O commit-base da branch unificada é descendente direto da operacional e inclui 
 
 Nada foi apagado ou reescrito nas branches históricas. Os PRs de origem permanecem para auditoria; a branch unificada é o **único alvo de novos snapshots de homologação**, não uma substituição silenciosa da branch operacional.
 
+### Branches históricas divergentes (não integrar às cegas)
+
+A verificação adicional detectou **duas branches antigas divergentes** do estado operacional:
+- `feat/uppulse-filtro-lojas-github` — cinco commits exclusivos de uma implementação antiga de facetas de lojas. O catálogo atual já possui filtro de parceiros; comparar comportamento antes de recuperar qualquer detalhe.
+- `feat/uppulse-layout-ux` — cinco commits exclusivos de laboratório e auditoria visual. Contém `ux-previews/index.html` que referencia `logo-uppulse.png`; não há confirmação de que esse recurso esteja versionado no GitHub. **Não tratá-lo como aplicativo operacional ou teste aprovado da vitrine.**
+
+Ambas permanecem preservadas no GitHub, sem merge automático. É necessário primeiro validar se o código ainda acrescenta algo não coberto pela versão moderna. Os caminhos históricos isolados em Codespaces também entram no inventário e não serão apagados.
+
 ## 2. Módulos tecnicamente presentes x efetivamente integrados
 
 | Componente | Disponível na branch unificada | Usado automaticamente no pipeline comercial? |
