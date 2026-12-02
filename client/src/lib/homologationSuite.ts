@@ -39,6 +39,7 @@ export const HOMOLOGATION_CASES:readonly HomologationCase[] = [
   feature("brand-invalid","Catálogo e filtros","Marca não selecionada","automatic","Marca desconhecida não retorna produtos no preview","/catalogo"),
   feature("paging","Catálogo e filtros","Paginação e ordenação","automatic","Endpoint aceita limit e sort, sem resposta inconsistente","/catalogo"),
   feature("compiler","Compilador e nomes","Compilador V1: Nike Precision 8","automatic","Marca, família, geração e numeração interpretadas corretamente","/catalogo"),
+  feature("compiler-v2","Compilador e nomes","V2: amostra real de tênis elegíveis","automatic","Auditoria sobre tênis elegíveis, propostas de nomes e zero gravações no Produto Mestre","/compilador-v2"),
   feature("alias","Compilador e nomes","Grafias Olympikus/Olimpikus","automatic","Compilador propõe marca canônica idêntica para as duas grafias","/catalogo"),
   feature("query","Compilador e nomes","Busca estruturada completa","automatic","Nike Precision 8 Low, cor, tamanho e teto de preço geram filtros","/catalogo"),
   feature("source-identity","Compilador e nomes","Nome de origem preservado","automatic","Identidade candidata não substitui SKU ou Produto Mestre","/catalogo"),
@@ -60,8 +61,8 @@ export const HOMOLOGATION_CASES:readonly HomologationCase[] = [
   feature("publication","Curadoria e parceiros","Autopublicação de novo parceiro","assisted","Validar upload → Master → catálogo em clone separado, com backup e rollback","/admin/curadoria/feeds"),
   feature("regular","Curadoria e parceiros","Preços regulares Olympikus","assisted","Preço anterior só quando comprovado; desconto 0% sem promoção","/catalogo"),
   feature("feeds-update","Curadoria e parceiros","Atualização e reimportação incremental","pending","Política de refresh de parceiros existentes ainda não homologada"),
-  feature("shadow-v2","Compilador e nomes","V2: auditoria shadow CSV/GZ","assisted","Execução somente leitura e revisão de ambiguidades nos feeds"),
-  feature("shadow-v21","Compilador e nomes","V2.1: amostra real AWIN","assisted","Auditoria read-only já executada em 6.000 registros; não promove identidade"),
+  feature("shadow-v2","Compilador e nomes","V2: auditoria shadow CSV/GZ","assisted","Execução somente leitura e revisão de ambiguidades nos feeds","/compilador-v2"),
+  feature("shadow-v21","Compilador e nomes","V2.1: amostra real AWIN","assisted","Auditoria read-only já executada em 6.000 registros; não promove identidade","/compilador-v2"),
   feature("vocab-grow","Compilador e nomes","Biblioteca completa de modelos e versões","pending","Somente famílias revisadas podem ser canônicas; expansão ainda incompleta"),
   feature("compiler-publish","Compilador e nomes","Compilador ligado à publicação automática","pending","Ainda não integrado com persistência revisada do Produto Mestre"),
   feature("cross-store-auto","Produto Mestre e integração","Unificação automática segura entre lojas","pending","Exige evidência GTIN/modelo/variante e regras de confiança, não nome parecido"),
@@ -157,6 +158,21 @@ export async function runHomologationReadOnly(fetcher:typeof fetch=fetch):Promis
       ?pass("paging","Paginação e ordenação aceitas; total "+response.data.total)
       :fail("paging","Falha em offset/limit/sort"));
   }catch{push(unverified("paging","Consulta paginada indisponível"))}
+  // Separate V2 eligible-catalog proof: still a GET on the same-origin preview.
+  // This is not a certificate that all models have been compiled.
+  try{
+    const response=await getJSON("/api/homolog/compiler-v2?limit=40",fetcher);
+    const data=response.data;
+    push(response.ok && data?.mode==="READ_ONLY_ELIGIBLE_CATALOG_V2" &&
+      data?.sampleOnly===true && data?.masterWrites===0 && data?.offerWrites===0 &&
+      data?.merged===0 && data?.published===0 && Array.isArray(data?.cases) &&
+      data?.summary?.inspected===data.cases.length &&
+      data.cases.length>0
+       ?pass("compiler-v2","V2 comparou "+data.cases.length+" tênis elegíveis; zero gravações ou fusões")
+       :response.ok && data?.summary?.inspected===0
+         ?unverified("compiler-v2","Nenhum tênis elegível na amostra atual")
+         :fail("compiler-v2","Não foi possível comprovar a auditoria segura do V2; HTTP "+response.status));
+  }catch{push(unverified("compiler-v2","Endpoint V2 indisponível neste ambiente de homologação"))}
   const nike=compileProductName("Nike Precision 8 Low preto tamanho 40","Nike");
   push(nike.brand==="Nike"&&nike.family==="Precision"&&nike.generation==="8"&&nike.size==="40"
     ?pass("compiler","Nike Precision 8 Low com geração 8 e tamanho 40")
