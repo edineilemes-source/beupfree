@@ -42,14 +42,15 @@ def parse(action,body):
    raise ValueError("INVALID_PARTNER_SOURCE")
   return d
  expected={"commit"} if action in {"VALIDAR","AUDITAR_NOMES"} else {"commit","port"} if action=="PREVIEW" else {"port"}
- optional={"profile","branch"} if action in {"PREVIEW","VALIDAR"} else set()
+ optional={"profile","branch"} if action in {"PREVIEW","VALIDAR"} else {"branch"} if action=="AUDITAR_NOMES" else set()
  if not isinstance(d,dict) or not (expected<=set(d) and set(d)<=expected|optional):raise ValueError("BAD_PARAMETERS")
  if "profile" in d and (not isinstance(d["profile"],str) or d["profile"] not in PROFILES):raise ValueError("BAD_PROFILE")
  if "branch" in d:
   selected=d["branch"]
   allowed=(
    (action=="PREVIEW" and d.get("port")==5015 and selected in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}) or
-   (action=="VALIDAR" and selected==HOMOLOG_BRANCH)
+   (action=="VALIDAR" and selected==HOMOLOG_BRANCH) or
+   (action=="AUDITAR_NOMES" and selected==HOMOLOG_BRANCH)
   )
   if not allowed:raise ValueError("PREVIEW_BRANCH_OR_PORT_NOT_ALLOWED")
  if "commit" in d and (not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"])):raise ValueError("BAD_SHA")
@@ -219,7 +220,7 @@ def execute(action,args):
   container,_,port,database,_,_,_,_=catalog_database()
   if container!="beupfree-catalog-pg17-audit" or port!="5436" or database!="uppulse_catalog":
    raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
-  path=snapshot(args["commit"],AUDIT_BRANCH)
+  path=snapshot(args["commit"],args.get("branch",AUDIT_BRANCH))
   try:
    validate(path,"basic")
    env=dict(os.environ)
