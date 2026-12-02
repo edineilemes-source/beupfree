@@ -418,6 +418,9 @@ export default function CatalogV2() {
         <div className="border-b border-emerald-500 bg-emerald-50 px-4 py-2 text-center text-sm font-bold text-emerald-950"
           role="status" data-testid="uppulse-homologacao-37-21">
           HOMOLOGAÇÃO 5015 — 37 marcas selecionadas · 21 esportes
+          {import.meta.env.DEV && import.meta.env.VITE_UPPULSE_37_PREVIEW==="true" && (
+            <a href="/homologacao" className="ml-3 rounded-md bg-emerald-800 px-3 py-1 text-white underline" data-testid="homologacao-link">TESTE COMPLETO: TODAS AS FUNÇÕES</a>
+          )}
         </div>
       )}
 
