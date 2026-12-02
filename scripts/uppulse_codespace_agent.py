@@ -5,9 +5,10 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.3.9"
+VERSION="1.4.0"
 AUDIT_BRANCH="feat/uppulse-conhecimento-auditoria-feeds-reais-20261130"
 PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
+HOMOLOG_BRANCH="homolog/uppulse-consolidado-20261201"
 REPO="edineilemes-source/beupfree"
 BRANCH="feat/uppulse-missao10-supercatalogo"
 PORTS={5011,5012,5013,5014,5015}
@@ -30,7 +31,7 @@ def mark(n):
  state=seen();state.add(n)
  tmp=S/"done.tmp";tmp.write_text(json.dumps(sorted(state)));tmp.replace(S/"done.json")
 def parse(action,body):
- if action in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS"}:
+ if action in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","AUDITAR_WORKTREE"}:
   if body.strip() not in ("","{}"):raise ValueError("STATUS_DOES_NOT_TAKE_ARGUMENTS")
   return {}
  try:d=json.loads(body)
@@ -41,16 +42,21 @@ def parse(action,body):
    raise ValueError("INVALID_PARTNER_SOURCE")
   return d
  expected={"commit"} if action in {"VALIDAR","AUDITAR_NOMES"} else {"commit","port"} if action=="PREVIEW" else {"port"}
- optional={"profile","branch"} if action=="PREVIEW" else {"profile"} if action=="VALIDAR" else set()
+ optional={"profile","branch"} if action in {"PREVIEW","VALIDAR"} else set()
  if not isinstance(d,dict) or not (expected<=set(d) and set(d)<=expected|optional):raise ValueError("BAD_PARAMETERS")
  if "profile" in d and (not isinstance(d["profile"],str) or d["profile"] not in PROFILES):raise ValueError("BAD_PROFILE")
- if "branch" in d and (action!="PREVIEW" or d["branch"]!=PREVIEW_37_BRANCH or d.get("port")!=5015):
-  raise ValueError("PREVIEW_BRANCH_OR_PORT_NOT_ALLOWED")
+ if "branch" in d:
+  selected=d["branch"]
+  allowed=(
+   (action=="PREVIEW" and d.get("port")==5015 and selected in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}) or
+   (action=="VALIDAR" and selected==HOMOLOG_BRANCH)
+  )
+  if not allowed:raise ValueError("PREVIEW_BRANCH_OR_PORT_NOT_ALLOWED")
  if "commit" in d and (not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"])):raise ValueError("BAD_SHA")
  if "port" in d and (type(d["port"]) is not int or d["port"] not in PORTS):raise ValueError("BAD_PORT")
  return d
 def snapshot(sha,branch=BRANCH):
- if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
+ if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
  cmd(["git","fetch","--no-tags","origin",branch])
  remote=cmd(["git","rev-parse","FETCH_HEAD"])
  cmd(["git","merge-base","--is-ancestor",sha,remote])
@@ -146,7 +152,7 @@ def db_url():
  container,address,port,database,username,password,_,_=catalog_database()
  return "postgresql://"+quote(username,safe="")+":"+quote(password,safe="")+"@"+address+":"+port+"/"+database
 def serve(sha,port,profile="basic",branch=BRANCH):
- if branch==PREVIEW_37_BRANCH:
+ if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:
   if port!=5015:raise RuntimeError("PREVIEW_37_PORT_NOT_ALLOWED")
   container,_,dbport,database,_,_,_,_=catalog_database()
   if container!="beupfree-catalog-pg17-audit" or dbport!="5436" or database!="uppulse_catalog":
@@ -174,7 +180,7 @@ def serve(sha,port,profile="basic",branch=BRANCH):
   "UPPULSE_PREVIEW_SOURCE_SHA":sha})
  # The 37/21 proof is for consumer filters, never operational curation.
  # Force every DB session to be read-only and disable admin-test bypass.
- if branch==PREVIEW_37_BRANCH:
+ if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:
   env["PGOPTIONS"]="-c default_transaction_read_only=on"
   env["UPPULSE_CURATOR_TEST_NO_AUTH"]="false"
   env["UPPULSE_CURATOR_AUTO_PUBLISH"]="false"
@@ -330,6 +336,32 @@ def execute(action,args):
    except Exception:
     checks.append(name+"=UNAVAILABLE")
   return "Bridge v"+VERSION+" diagnostics (read-only): "+"; ".join(checks)
+ if action=="AUDITAR_WORKTREE":
+  # Read-only inventory. Never return source lines, environment values,
+  # configuration contents, credentials, or raw file bytes.
+  local=cmd(["git","rev-parse","HEAD"])
+  remote=cmd(["git","ls-remote","origin","refs/heads/"+BRANCH]).split()[0]
+  raw=cmd(["git","status","--porcelain=v1","--untracked-files=all"],timeout=35)
+  lines=raw.splitlines() if raw else []
+  tracked=0;untracked=0;display=[]
+  for line in lines:
+   if len(line)<4:continue
+   tracked+=0 if line.startswith("?? ") else 1
+   untracked+=1 if line.startswith("?? ") else 0
+   path=line[3:]
+   # File names alone may be sensitive. Exclude conventional credentials.
+   if re.search(r"(?i)(^|[/._-])(secret|credentials|token|password|private|\.env|key)([/._-]|$)|\.(pem|p12|pfx)$",path):
+    path="<sensitive-name-hidden>"
+   else:
+    path=re.sub(r"[^a-zA-Z0-9/_.@ -]","_",path)[:120]
+   if len(display)<45:display.append((line[:2] if line[:2].strip() else " M")+" "+path)
+  return ("LOCAL_CHECKOUT_READ_ONLY; local_sha="+local[:12]+
+   "; operational_remote_sha="+remote[:12]+
+   "; same_sha="+str(local==remote)+
+   "; changed_tracked="+str(tracked)+"; untracked="+str(untracked)+
+   "; paths="+json.dumps(display,ensure_ascii=False)[:1900]+
+   "; clipped="+str(len(lines)>45)+
+   "; no files or database were altered")
  if action=="STATUS":
   local=cmd(["git","rev-parse","HEAD"])
   remote=cmd(["git","ls-remote","origin","refs/heads/"+BRANCH]).split()[0]
@@ -342,7 +374,7 @@ def execute(action,args):
    "; managed preview ports: "+str(managed)+
    ". Agent validates immutable GitHub commits in isolated snapshots; does not modify local checkout.")
  if action=="VALIDAR":
-  path=snapshot(args["commit"])
+  path=snapshot(args["commit"],args.get("branch",BRANCH))
   try:return validate(path,args.get("profile","basic"))+"; snapshot "+args["commit"][:12]
   finally:shutil.rmtree(path,ignore_errors=True)
  if action=="PREVIEW":
@@ -357,7 +389,7 @@ def cycle():
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE"}:continue
   mark(n)
   try:
    args=parse(action,item.get("body") or "")
