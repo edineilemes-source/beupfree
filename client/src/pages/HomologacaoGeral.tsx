@@ -138,11 +138,11 @@ export default function HomologacaoGeral(){
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white hover:bg-emerald-900 disabled:opacity-60">
             <Play className="h-4 w-4"/>{busy?"Executando verificações…":runCompleted?"Executar novamente":"Executar teste único"}
           </button>
-          <button type="button" onClick={()=>void copyReport()} disabled={!canExport} title={canExport?"Copiar o resultado da execução concluída":"Disponível após a conclusão dos 17 testes automáticos"}
+          <button type="button" onClick={()=>void copyReport()} disabled={!canExport} title={canExport?"Copiar o resultado da execução concluída":"Disponível após a conclusão dos "+automaticCount+" testes automáticos"}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
             <ClipboardCheck className="h-4 w-4"/> Copiar relatório
           </button>
-          <button type="button" onClick={downloadReport} disabled={!canExport} title={canExport?"Baixar relatório da execução concluída":"Disponível após a conclusão dos 17 testes automáticos"}
+          <button type="button" onClick={downloadReport} disabled={!canExport} title={canExport?"Baixar relatório da execução concluída":"Disponível após a conclusão dos "+automaticCount+" testes automáticos"}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
             <Download className="h-4 w-4"/> Baixar resultado completo
           </button>
