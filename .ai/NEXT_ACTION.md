@@ -261,3 +261,7 @@ A migração aditiva 10.6 foi aplicada com autorização ao PostgreSQL de homolo
 3. Buscar Issue `AUDITAR_WORKTREE` emitida pelo agente; conferir arquivos rastreados alterados e não versionados. Preservar e avaliar cada patch antes de concluir que o Codespaces não guarda código exclusivo. Não copiar dumps, `.env`, segredos ou dados comerciais para Git.
 4. Validar interface e API na 5015, confirmar 37/21, busca estruturada e catálogo real. A implementação de V2 ainda é shadow; não autoriza fusão Master nem reclassificação de feeds.
 5. Backups externos criptografados do PostgreSQL/feeds e devcontainer reproduzível permanecem bloqueios para eliminar dependência operacional do Codespaces atual. Não recriar ou limpar volumes antes de verificação de restauração. Nenhuma publicação na Hostinger.
+
+
+## Compilador V3 — 02/12/2026
+Issue #152: usar GitHub diretamente, agente restrito para validação e preview, sem Codex manual. Primeira implementação V3 em homologação: gate esportivo 37/21, mineração de hipóteses da projeção integral, contagem separada fora da projeção, tela /compilador-v3 e exportação JSON. CI e auditoria real pendentes; biblioteca aprovada persistente, auditoria fora da projeção e precisão rotulada ainda não concluídas. Não alterar Master, ofertas, catálogo ou produção.

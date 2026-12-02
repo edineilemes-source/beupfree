@@ -131,6 +131,7 @@ export default function HomologacaoGeral(){
         <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
           <strong>Compilador V2 em homologação:</strong> compare nomes de modelos e teste a amostra real de tênis elegíveis sem alterar o Produto Mestre.
           <Link href="/compilador-v2" className="ml-2 font-bold underline" data-testid="compiler-v2-test-link">ABRIR TESTE DO COMPILADOR V2</Link>
+          <Link href="/compilador-v3" className="ml-2 font-bold underline" data-testid="compiler-v3-test-link">ABRIR TESTE DO COMPILADOR V3</Link>
         </div>
         <div className="mt-5 flex flex-wrap gap-2">
           <button type="button" onClick={()=>void executeAll()} disabled={busy}

@@ -1,6 +1,7 @@
 import { createMasterIdentityRouter } from "./productIdentity/routes";
 import { createProductKnowledgeRouter } from "./productIntelligence/knowledgeRoutes";
 import { createTechnicalCatalogRouter } from "./productIntelligence/technicalRoutes";
+import {createCompilerV3HomologRouter} from "./productIntelligence/compilerV3Homolog";
 import {createCompilerV2HomologRouter} from "./productIntelligence/compilerV2Homolog";
 import type { Express } from "express";
 import { createServer, type Server } from "http";
@@ -58,6 +59,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use("/api/assistant/technical", createTechnicalCatalogRouter());
   // Isolated, strictly read-only, only active on the 5015 preview profile.
   app.use("/api/homolog/compiler-v2",createCompilerV2HomologRouter());
+  app.use("/api/homolog/compiler-v3",createCompilerV3HomologRouter());
   app.use(authSession());
   app.use(createPublicDemoGuard());
   app.use("/api/auth", createAuthRouter(userRepository));

@@ -22,6 +22,7 @@ import { PUBLIC_DEMO_MODE } from "@/lib/publicDemo";
 import ScrollToTop from "@/components/ScrollToTop";
 import CatalogPreview from "@/pages/CatalogPreview";
 import HomologacaoGeral from "@/pages/HomologacaoGeral";
+import CompiladorV3Homolog from "@/pages/CompiladorV3Homolog";
 import CompiladorV2Homolog from "@/pages/CompiladorV2Homolog";
 
 const CATALOG_PREVIEW_ENABLED = import.meta.env.UPPULSE_CATALOG_PREVIEW_ENABLED === "true";
@@ -45,6 +46,7 @@ function Router() {
       <Route path="/catalogo-v2" component={CatalogV2} />
       {import.meta.env.DEV && import.meta.env.VITE_UPPULSE_37_PREVIEW === "true" && <Route path="/homologacao" component={HomologacaoGeral} />}
       {import.meta.env.DEV && import.meta.env.VITE_UPPULSE_37_PREVIEW === "true" && <Route path="/compilador-v2" component={CompiladorV2Homolog} />}
+      {import.meta.env.DEV && import.meta.env.VITE_UPPULSE_37_PREVIEW === "true" && <Route path="/compilador-v3" component={CompiladorV3Homolog} />}
       {CATALOG_PREVIEW_ENABLED && <Route path="/dev/catalogo-dafiti" component={CatalogPreview} />}
       <Route component={NotFound} />
     </Switch>
