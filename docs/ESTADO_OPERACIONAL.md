@@ -267,3 +267,11 @@ Foi publicado um agente restrito e um instalador para o Codespace de homologaç�
 - Ponte de preview 1.3.9 aprovada em CI https://github.com/edineilemes-source/beupfree/actions/runs/46751954618 (SHA de código `aee41629286f17a67c53efbf8fbda71c1ba9da4d`); allowlist da branch 37/21 somente na porta 5015, banco de clone auditado e sessões read-only.
 - Launcher único `scripts/uppulse_preview_37_21_start.sh` faz upgrade não destrutivo do agente via branch fixa e dispara Issue PREVIEW com SHA validado. A execução pelo usuário no terminal ainda está pendente. O projeto ainda não foi aberto na porta nem homologado visualmente.
 - Preservar 5013/checkout, sem deploy, merge ou alterações comerciais. Validar lista exata 21 esportes e filtros por modalidade no navegador, inclusive opções zeradas; marcas novas só aparecem como ofertas se presentes no catálogo atual.
+
+## Consolidação única de homologação — 01/12/2026
+- Fonte de código unificada para novos testes: `homolog/uppulse-consolidado-20261201` (GitHub); base `c27ed8e` da branch 37/21, descendente da operacional. Nenhum merge, checkout/reset, alteração no banco ou deploy feito.
+- Verificação de ancestrais: Compilador V1, Curadoria automática 25/11 e comparação de quatro lojas 26/11 já estão na branch operacional. As etapas V2, V2.1, 28 marcas e 37/21 estavam empilhadas na branch 37/21 e agora estão preservadas num único snapshot de homologação.
+- A integração do Compilador V1 com busca do cliente existe. V2/V2.1 são auditorias read-only; associação automática ao Master e pipeline de publicação não foi concluída pelo compilador.
+- Agente restrito v1.4 tem comando `AUDITAR_WORKTREE` (somente metadados locais) e admite a branch unificada exclusivamente na 5015 com clone auditado e PG read-only. Inicializador `scripts/uppulse_homolog_activate.sh` checa CI do SHA exato, inventaria alterações locais, valida em snapshot e só então substitui 5015.
+- Pendentes: executar o inicializador no Codespaces, analisar alterações locais sinalizadas pelo agente, demonstrar backup externo de banco/feeds e homologar reconstrução total do devcontainer. Nunca afirmar que todos os dados estão guardados no GitHub; dumps/segredos não pertencem ao repositório.
+- Relatório e procedimento: `docs/relatorios/MISSAO10_CONSOLIDACAO_HOMOLOGACAO_20261201.md`.
