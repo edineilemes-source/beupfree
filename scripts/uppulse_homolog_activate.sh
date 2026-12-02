@@ -98,6 +98,11 @@ if (d.get("selectedBrandPolicy") is not True or
  sys.exit(2)
 print("HOMOLOG_API_CONFIRMED: 37 brands, 21 sports, operational source")
 '
+# V2.1 is exercised on the same SHA, only in shadow mode and on the
+# verified clone; no Master, offer or publication writes.
+audit="$(issue_start AUDITAR_NOMES "{\"commit\":\"$sha\",\"branch\":\"$branch\"}")"
+echo "HOMOLOG_NAME_AUDIT_V21: $audit"
+issue_wait "$audit" "UpPulse name audit"
 echo "HOMOLOG_READY: Codespaces PORTS -> 5015 -> Open in Browser"
 echo "HOMOLOG_CODE_SHA: $sha"
 echo "HOMOLOG_PROTECTIONS: checkout untouched; 5013 untouched; audited PostgreSQL read-only"
