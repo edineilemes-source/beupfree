@@ -33,7 +33,7 @@ jobs:
         run: npm run check
       - name: Consolidation and legacy regressions
         run: |
-          node --import tsx --test scripts/uppulse-homolog-contract.test.ts \
+          node --import tsx --test client/src/lib/homologationSuite.test.ts scripts/uppulse-homolog-contract.test.ts \
             shared/product-knowledge/compiler.test.ts \
             shared/product-knowledge/shadow.test.ts \
             shared/product-knowledge/brand-policy.test.ts \
