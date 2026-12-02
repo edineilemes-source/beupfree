@@ -115,7 +115,7 @@ class BridgeContract(unittest.TestCase):
    if argv[:3]==["git","rev-parse","HEAD"]:return "a"*40
    if argv[:3]==["git","ls-remote","origin"]:return "b"*40+"\trefs/heads/feat/uppulse-missao10-supercatalogo"
    if argv[:3]==["git","status","--porcelain=v1"]:
-    return " M client/src/App.tsx\\n?? .env.local\\n?? scripts/local_patch.ts"
+    return chr(10).join([" M client/src/App.tsx","?? .env.local","?? scripts/local_patch.ts"])
    raise RuntimeError("UNKNOWN_COMMAND")
   with patch.object(bridge,"cmd",side_effect=cmd):
    result=bridge.execute("AUDITAR_WORKTREE",{})
