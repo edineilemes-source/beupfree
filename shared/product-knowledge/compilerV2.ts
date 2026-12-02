@@ -8,7 +8,7 @@
 import {normalizeAttributeText} from "../attribute-extraction/normalization";
 import {compileProductName,type CompiledName} from "./compiler";
 
-export const COMPILER_V2_VERSION="uppulse-canonical-proposals-v2.0-20261202";
+export const COMPILER_V2_VERSION="uppulse-canonical-proposals-v2.0-20261202" as const;
 export type FamilyV2={
   brand:string;
   family:string;
