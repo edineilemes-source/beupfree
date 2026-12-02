@@ -1,4 +1,4 @@
-import { useMemo,useState } from "react";
+import { useEffect,useMemo,useRef,useState } from "react";
 import { Link } from "wouter";
 import { ArrowLeft,ClipboardCheck,Download,FlaskConical,Play,ShieldAlert } from "lucide-react";
 import {
@@ -32,11 +32,17 @@ export default function HomologacaoGeral(){
   const [manual,setManual]=useState<Record<string,boolean>>({});
   const [notes,setNotes]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(false);
+  const [runCompleted,setRunCompleted]=useState(false);
+  const [lastRunAt,setLastRunAt]=useState<string|null>(null);
+  const started=useRef(false);
+  const running=useRef(false);
+  const automaticCount=HOMOLOGATION_CASES.filter(item=>item.mode==="automatic").length;
+  const canExport=runCompleted&&!busy&&results.length===automaticCount;
   const [error,setError]=useState("");
   const [showOnlyIssues,setShowOnlyIssues]=useState(false);
   const [copyStatus,setCopyStatus]=useState("");
   const resultsById=useMemo(()=>new Map(results.map(r=>[r.id,r])),[results]);
-  const report=useMemo(()=>completeHomologationReport(results,manual,notes),[results,manual,notes]);
+  const report=useMemo(()=>completeHomologationReport(results,manual,notes,lastRunAt??undefined),[results,manual,notes,lastRunAt]);
   const counters=useMemo(()=>{
     const entries=report.cases;
     return {
@@ -54,20 +60,40 @@ export default function HomologacaoGeral(){
       ?manual[item.id]?"manually_confirmed":"unverified"
       :resultsById.get(item.id)?.status??"unverified";
   async function executeAll(){
-    if(busy)return;
-    setBusy(true);setError("");setCopyStatus("");
-    try{setResults(await runHomologationReadOnly())}
-    catch(e){setError("Falha inesperada da execução: "+(e instanceof Error?e.message:"erro desconhecido"))}
-    finally{setBusy(false)}
+    // Prevent duplicate runs on React development effect replay or repeated clicks.
+    if(running.current)return;
+    running.current=true;
+    setBusy(true);setRunCompleted(false);setResults([]);setLastRunAt(null);
+    setError("");setCopyStatus("");
+    try{
+      const next=await runHomologationReadOnly();
+      setResults(next);
+      if(next.length===automaticCount){
+        setLastRunAt(new Date().toISOString());
+        setRunCompleted(true);
+      }else{
+        setError("Execução incompleta: foram recebidos "+next.length+" dos "+automaticCount+" resultados automáticos. O relatório ficará bloqueado.");
+      }
+    }catch(e){setError("Falha inesperada da execução: "+(e instanceof Error?e.message:"erro desconhecido"))}
+    finally{running.current=false;setBusy(false)}
   }
+  useEffect(()=>{
+    // Automatically perform the one safe read-only run when the page is opened.
+    // It uses relative same-origin GET only and does not publish or mutate.
+    if(started.current)return;
+    started.current=true;
+    void executeAll();
+  },[]);
   function reportJSON(){
     return JSON.stringify(report,null,2);
   }
   async function copyReport(){
+    if(!canExport)return;
     try{await navigator.clipboard.writeText(reportJSON());setCopyStatus("Relatório copiado")}
     catch{setCopyStatus("Use Baixar JSON se a cópia não estiver disponível")}
   }
   function downloadReport(){
+    if(!canExport)return;
     const blob=new Blob([reportJSON()],{type:"application/json;charset=utf-8"});
     const url=URL.createObjectURL(blob);
     const a=document.createElement("a");
@@ -106,17 +132,22 @@ export default function HomologacaoGeral(){
           <button type="button" onClick={()=>void executeAll()} disabled={busy}
             data-testid="button-run-homologacao"
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-800 px-5 py-2 font-bold text-white hover:bg-emerald-900 disabled:opacity-60">
-            <Play className="h-4 w-4"/>{busy?"Executando verificações…":"Executar teste único"}
+            <Play className="h-4 w-4"/>{busy?"Executando verificações…":runCompleted?"Executar novamente":"Executar teste único"}
           </button>
-          <button type="button" onClick={()=>void copyReport()}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">
+          <button type="button" onClick={()=>void copyReport()} disabled={!canExport} title={canExport?"Copiar o resultado da execução concluída":"Disponível após a conclusão dos 17 testes automáticos"}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
             <ClipboardCheck className="h-4 w-4"/> Copiar relatório
           </button>
-          <button type="button" onClick={downloadReport}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">
+          <button type="button" onClick={downloadReport} disabled={!canExport} title={canExport?"Baixar relatório da execução concluída":"Disponível após a conclusão dos 17 testes automáticos"}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
             <Download className="h-4 w-4"/> Baixar resultado completo
           </button>
         </div>
+        <p className="mt-3 text-sm font-semibold text-slate-700" role="status" data-testid="homologacao-execution-state">
+          {busy?"Testes automáticos em execução. O relatório será liberado somente após terminar.":
+            canExport?"Os "+automaticCount+" testes automáticos foram executados. Agora é possível baixar o relatório; os demais itens continuam com sua situação real.":
+            "Nenhum relatório válido disponível. Execute os testes para habilitar a exportação."}
+        </p>
         {error&&<p className="mt-3 text-sm text-red-700" role="alert">{error}</p>}
         {copyStatus&&<p className="mt-3 text-sm text-emerald-800" role="status">{copyStatus}</p>}
         <div className="mt-5 grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="homologacao-summary">
@@ -132,8 +163,9 @@ export default function HomologacaoGeral(){
           </div>)}
         </div>
         <p className="mt-3 text-xs text-slate-500">
-          {results.length===0?"Nenhum teste automático executado nesta sessão.":
-            String(results.length)+" verificações automáticas concluídas nesta sessão."}
+          {busy?"Execução iniciada automaticamente nesta visita.":
+            canExport?String(results.length)+" verificações automáticas concluídas nesta sessão.":
+            "Ainda não foi concluída uma execução válida dos testes automáticos."}
           {" "}A tabela completa contém {HOMOLOGATION_CASES.length} pontos de homologação.
         </p>
       </section>
