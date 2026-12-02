@@ -81,9 +81,9 @@ export const HOMOLOGATION_CASES:readonly HomologationCase[] = [
 
 export const HOMOLOGATION_GROUPS = [...new Set(HOMOLOGATION_CASES.map(c=>c.group))];
 
-/** All API requests are GET, without credentials, cookies or mutation methods. */
+/** Only GET calls to relative same-origin URLs; Codespaces forwarded ports can require origin cookies. Never sends credentials to third-party origins or performs mutations. */
 async function getJSON(url:string, fetcher:typeof fetch):Promise<{ok:boolean;status:number;data:any}> {
-  const response=await fetcher(url,{method:"GET",credentials:"omit",cache:"no-store",headers:{Accept:"application/json"}});
+  const response=await fetcher(url,{method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
   let data:any=null;
   try{data=await response.json()}catch{}
   return {ok:response.ok,status:response.status,data};
@@ -108,7 +108,7 @@ export async function runHomologationReadOnly(fetcher:typeof fetch=fetch):Promis
         ?pass("env","API operacional em preview com política de marcas e sem modo demonstrativo")
         :fail("env","A resposta não comprova a versão segura de homologação"));
     }
-  }catch(e){push(fail("env","Falha na consulta principal: "+(e instanceof Error?e.message:"requisição")))}
+  }catch(e){push(fail("env","Falha de rede ao consultar a API do catálogo na mesma origem: "+(e instanceof Error?e.message:"requisição")+". Verifique se a aba foi aberta pela porta 5015 do Codespaces e se a sessão de acesso está válida."))}
   const facets=base?.facets;
   const brands=Array.isArray(facets?.brands)?facets.brands:[];
   const sports=Array.isArray(facets?.modalidades)?facets.modalidades:[];
@@ -187,7 +187,8 @@ export async function runHomologationReadOnly(fetcher:typeof fetch=fetch):Promis
     }catch{push(unverified("detail","Consulta de detalhe indisponível"))}
   }else push(unverified("detail","Sem produto real para consultar"));
   // 401/403 confirms the administrative route exists and is protected; it
-  // DOES NOT prove upload, staging or publication work. No credentials sent.
+  // DOES NOT prove upload, staging or publication work. Same-origin cookies may
+  // be sent to the forwarded port, never to external services; only GET is used.
   try{
     const response=await getJSON("/api/admin/awin-feeds/status",fetcher);
     if(response.status===401||response.status===403)push(pass("safe-admin","Curadoria exige autenticação; nenhuma escrita executada"));
