@@ -39,12 +39,11 @@ target="$HOME/.local/share/uppulse-bridge"
 mkdir -p "$target"
 git show "$sha:scripts/uppulse_homolog_autoresume_5015.sh" > "$target/uppulse_homolog_autoresume_5015.sh"
 chmod u+x "$target/uppulse_homolog_autoresume_5015.sh"
-hook='[[ -x "$HOME/.local/share/uppulse-bridge/uppulse_homolog_autoresume_5015.sh" ]] && ( nohup bash "$HOME/.local/share/uppulse-bridge/uppulse_homolog_autoresume_5015.sh" >>"/workspaces/uppulse-homologacao/missao9/codigo/.git/uppulse-autoresume-5015.log" 2>&1 </dev/null & ) || true'
-# Use the versioned path in HOME for the log; worktrees might have .git FILE.
+# Keep an inspectable, local-only log; the installer never posts secrets.
 gitdir="$(git rev-parse --absolute-git-dir)"
 state="$gitdir/uppulse-bridge"
 mkdir -p "$state"
-hook='[[ -x "$HOME/.local/share/uppulse-bridge/uppulse_homolog_autoresume_5015.sh" ]] && ( nohup bash "$HOME/.local/share/uppulse-bridge/uppulse_homolog_autoresume_5015.sh" >/dev/null 2>&1 </dev/null & ) || true'
+hook='[[ -x "$HOME/.local/share/uppulse-bridge/uppulse_homolog_autoresume_5015.sh" ]] && ( nohup bash "$HOME/.local/share/uppulse-bridge/uppulse_homolog_autoresume_5015.sh" >>"$HOME/.local/share/uppulse-bridge/autoresume-5015.log" 2>&1 </dev/null & ) || true'
 if ! grep -Fqx "$hook" "$HOME/.bashrc" 2>/dev/null;then
  printf '\n# UpPulse 5015: safe recovery when a Codespaces terminal attaches\n%s\n' "$hook" >> "$HOME/.bashrc"
 fi
