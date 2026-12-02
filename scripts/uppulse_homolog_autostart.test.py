@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Static safeguards for Codespaces autoresume / port forwarding."""
-import pathlib,re,unittest
+import pathlib,unittest
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 INSTALL=(ROOT/"scripts/uppulse_homolog_autostart_install.sh").read_text()
 RESUME=(ROOT/"scripts/uppulse_homolog_autoresume_5015.sh").read_text()
@@ -18,7 +18,6 @@ class AutoResumeContract(unittest.TestCase):
   self.assertIn('bash "$ensure"',RESUME)
   self.assertIn('exec 9>"$state/autoresume-5015.lock"',RESUME)
   self.assertIn("flock -n 9",RESUME)
-  self.assertIn("default", "default") if False else None
   for s in (INSTALL,RESUME):
    self.assertNotRegex(s,r"(?m)^\s*(git\s+(?:checkout|reset|clean|push|merge)|docker\s+(?:rm|compose|run)|npm\s+run\s+dev|kill\s+-)")
  def test_only_existing_audited_clone_may_start(self):
