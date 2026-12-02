@@ -198,12 +198,14 @@ export async function runHomologationReadOnly(fetcher:typeof fetch=fetch):Promis
   return results;
 }
 
-export function completeHomologationReport(results:readonly HomologationResult[],manual:Record<string,boolean>,notes:Record<string,string>){
+export function completeHomologationReport(results:readonly HomologationResult[],manual:Record<string,boolean>,notes:Record<string,string>,executedAt?:string){
  const measured=new Map(results.map(r=>[r.id,r]));
  return {
   kind:"UPPULSE_HOMOLOGATION_ONE_RUN",
   protocol:"v1.0-readonly-and-manual",
-  generatedAt:new Date().toISOString(),
+  generatedAt:executedAt??new Date().toISOString(),
+  executionState:results.length===HOMOLOGATION_CASES.filter(c=>c.mode==="automatic").length?"completed":"not_executed_or_incomplete",
+  automaticChecksCount:results.length,
   target:"homolog/uppulse-consolidado-20261201",
   warning:"Ações que escrevem no banco, fusão Master e publicação NÃO são executadas neste teste.",
   cases:HOMOLOGATION_CASES.map(c=>({
