@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {
   HOMOLOGATION_CASES,HOMOLOGATION_GROUPS,
   runHomologationReadOnly,completeHomologationReport
@@ -75,4 +76,27 @@ test("manual and non-implemented functionality never inherits green from automat
   assert.equal(byId("price-history")?.status,"blocked");
   assert.equal(byId("comparison")?.status,"unverified");
   assert.equal(byId("favorites")?.note,"Validado sem erros");
+});
+
+test("homologation page auto-executes exactly once and blocks exporting an unexecuted report",()=>{
+  const page=readFileSync("client/src/pages/HomologacaoGeral.tsx","utf8");
+  assert.match(page,/useEffect\(\(\)=>\{/);
+  assert.match(page,/started\.current=true;/);
+  assert.match(page,/void executeAll\(\);/);
+  assert.match(page,/if\(!canExport\)return;/);
+  assert.match(page,/onClick=\{downloadReport\} disabled=\{!canExport\}/);
+  assert.match(page,/onClick=\{\(\)=>void copyReport\(\)\} disabled=\{!canExport\}/);
+});
+test("report carries authoritative execution state instead of disguising unrun checks",()=>{
+  const empty=completeHomologationReport([],{},{},"2026-12-02T01:00:00.000Z");
+  assert.equal(empty.executionState,"not_executed_or_incomplete");
+  assert.equal(empty.automaticChecksCount,0);
+  assert.equal(empty.generatedAt,"2026-12-02T01:00:00.000Z");
+  const enough=HOMOLOGATION_CASES.filter(x=>x.mode==="automatic").map(x=>({
+    id:x.id,status:"unverified" as const,explanation:"No evidence"
+  }));
+  const complete=completeHomologationReport(enough,{},{});
+  assert.equal(complete.executionState,"completed");
+  assert.equal(complete.automaticChecksCount,17);
+  assert.equal(complete.cases.length,49);
 });
