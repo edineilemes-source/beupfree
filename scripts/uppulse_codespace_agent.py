@@ -350,7 +350,8 @@ def execute(action,args):
    untracked+=1 if line.startswith("?? ") else 0
    path=line[3:]
    # File names alone may be sensitive. Exclude conventional credentials.
-   if re.search(r"(?i)(^|[/._-])(secret|credentials|token|password|private|\.env|key)([/._-]|$)|\.(pem|p12|pfx)$",path):
+   if (any(part.startswith(".env") for part in path.lower().split("/")) or
+       re.search(r"(?i)(secret|credential|token|password|private|\.pem$|\.p12$|\.pfx$)",path)):
     path="<sensitive-name-hidden>"
    else:
     path=re.sub(r"[^a-zA-Z0-9/_.@ -]","_",path)[:120]
