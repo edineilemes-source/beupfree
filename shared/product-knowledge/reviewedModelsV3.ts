@@ -28,6 +28,21 @@ export const REVIEWED_MODELS_V3:readonly ReviewedModelV3[]=[
  {"brand":"New Balance","family":"Fresh Foam X 1080","generation":"V14","canonicalName":"New Balance Fresh Foam X 1080 V14","aliases":["Fresh Foam X 1080 V14","Freshfoam X 1080 V14","1080 V14"],"sports":["Corrida e Caminhada"],"source":"https://www.newbalance.com/pd/fresh-foam-x-1080v14/M1080V14-47512-PMG-NA-PR.html","verifiedOn":"2026-12-02"},
  {"brand":"Nike","family":"Defy All Day","generation":"","canonicalName":"Nike Defy All Day","aliases":["Defy All Day"],"sports":["Academia e Fitness"],"source":"https://www.nike.com/pt/t/sapatilhas-de-treino-nike-defy-all-day-para-homem-s1cPct/DJ1196-001","verifiedOn":"2026-12-02"},
  {"brand":"Asics","family":"Versablast","generation":"4","canonicalName":"Asics Versablast 4","aliases":["Versablast 4"],"sports":["Corrida e Caminhada","Academia e Fitness"],"source":"https://www.asics.com/ca/en-ca/versablast-4-1011b984-004","verifiedOn":"2026-12-02"},
+ {"brand":"Nike","family":"Precision Low","generation":"8","canonicalName":"Nike Precision 8 Low","aliases":["Precision 8 Low"],"sports":["Basquete"],"source":"https://www.nike.com/t/precision-8-low-mens-basketball-shoes-QaX6zVIf","verifiedOn":"2026-12-03"},
+ {"brand":"Asics","family":"Gel Dedicate Clay","generation":"9","canonicalName":"Asics Gel Dedicate 9 Clay","aliases":["Gel Dedicate 9 Clay"],"sports":["Tennis"],"source":"https://www.asics.com/us/en-us/gel-dedicate-9-clay/p/ANA_1041A547-102.html","verifiedOn":"2026-12-03"},
+ {"brand":"Asics","family":"Solution Speed FF Clay","generation":"4","canonicalName":"Asics Solution Speed FF 4 Clay","aliases":["Solution Speed FF 4 Clay","Solution Speed FF 4 Clay Court"],"sports":["Tennis"],"source":"https://www.asics.com/gb/en-gb/solution-speed--ff-4-clay/p/1041A533-100.html","verifiedOn":"2026-12-03"},
+ {"brand":"Puma","family":"ForeverRun Nitro","generation":"","canonicalName":"Puma ForeverRun Nitro","aliases":["Foreverrun Nitro","Foreverrun Nitro Wns"],"sports":["Corrida e Caminhada"],"source":"https://br.puma.com/pd/tenis-de-corrida-foreverrun-nitrotm-feminino/378469.html","verifiedOn":"2026-12-03"},
+ {"brand":"Fila","family":"Racer Carbon","generation":"3","canonicalName":"Fila Racer Carbon 3","aliases":["Racer Carbon 3"],"sports":["Corrida e Caminhada"],"source":"https://www.fila.com.br/lancamento-fila-racer-carbon-3","verifiedOn":"2026-12-03"},
+ {"brand":"Nike","family":"Downshifter","generation":"14","canonicalName":"Nike Downshifter 14","aliases":["Downshifter 14"],"sports":["Corrida e Caminhada"],"source":"https://www.nike.com.br/tenis-nike-downshifter-14-masculino-097816.html","verifiedOn":"2026-12-03"},
+ {"brand":"Olympikus","family":"Corre","generation":"5","canonicalName":"Olympikus Corre 5","aliases":["Corre 5"],"sports":["Corrida e Caminhada"],"source":"https://www.olympikus.com.br/corre-5","verifiedOn":"2026-12-03"},
+ {"brand":"Olympikus","family":"Corre Turbo","generation":"","canonicalName":"Olympikus Corre Turbo","aliases":["Corre Turbo"],"sports":["Corrida e Caminhada"],"source":"https://www.olympikus.com.br/novo_corre_turbo","verifiedOn":"2026-12-03"},
+ {"brand":"Olympikus","family":"Corre Supra","generation":"2","canonicalName":"Olympikus Corre Supra 2","aliases":["Corre Supra 2"],"sports":["Corrida e Caminhada"],"source":"https://www.olympikus.com.br/corre_supra_2","verifiedOn":"2026-12-03"},
+ {"brand":"Olympikus","family":"Corre Vento","generation":"3","canonicalName":"Olympikus Corre Vento 3","aliases":["Corre Vento 3"],"sports":["Corrida e Caminhada"],"source":"https://www.qrcode.olympikus.com.br/tenis-olympikus-corre-vento-3-43447473-3-030/p","verifiedOn":"2026-12-03"},
+ {"brand":"On","family":"Cloudmonster","generation":"2","canonicalName":"On Cloudmonster 2","aliases":["Cloudmonster 2"],"sports":["Corrida e Caminhada"],"source":"https://www.on.com/en-br/products/cloudmonster-2-m-3me1012","verifiedOn":"2026-12-03"},
+ {"brand":"On","family":"Cloudsurfer Next","generation":"","canonicalName":"On Cloudsurfer Next","aliases":["Cloudsurfer Next"],"sports":["Corrida e Caminhada"],"source":"https://www.on.com/en-br/products/cloudsurfer-next-3me3002","verifiedOn":"2026-12-03"},
+ {"brand":"Nike","family":"Promina","generation":"","canonicalName":"Nike Promina","aliases":["Promina"],"sports":["Corrida e Caminhada"],"source":"https://www.nike.com/t/promina-mens-walking-shoes-Vl7XgXKA","verifiedOn":"2026-12-03"},
+ {"brand":"Adidas","family":"Response Runner","generation":"2","canonicalName":"Adidas Response Runner 2","aliases":["Response Runner 2"],"sports":["Corrida e Caminhada"],"source":"https://www.adidas.com/us/response-runner-2-shoes/KJ1737.html","verifiedOn":"2026-12-03"},
+ {"brand":"Asics","family":"Gel Venture","generation":"11","canonicalName":"Asics Gel Venture 11","aliases":["Gel Venture 11"],"sports":["Trilha"],"source":"https://www.asics.com/pt/en-pt/gel-venture-%C2%A011/p/1011C160-403.html","verifiedOn":"2026-12-03"},
 ];
 const normalize=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 export function findReviewedModelV3(brand:string,expression:string|null):ReviewedModelV3|undefined{
@@ -38,7 +53,11 @@ export function findReviewedModelV3(brand:string,expression:string|null):Reviewe
 // Explicit model-level negative evidence, not an exclusion of the whole brand.
 export const REVIEWED_CASUAL_MODELS_V3=[
  {brand:"Adidas",aliases:["VL Court 3.0","VL Court 3.0 Sola Vulcanizada"],source:"https://www.adidas.com.br/casual-vl_court"},
- {brand:"Reebok",aliases:["Classic Leather"],source:"https://www.reebok.com/pages/classic-shoes"}
+ {brand:"Reebok",aliases:["Classic Leather"],source:"https://www.reebok.com/pages/classic-shoes"},
+ {"brand":"Fila","aliases":["Court 80"],"source":"https://www.fila.com.br/tenis-fila-court-80-feminino-1362614/p"},
+ {"brand":"Fila","aliases":["Euro Jogger Vintage"],"source":"https://www.fila.com.br/euro-jogger-vintage"},
+ {"brand":"New Balance","aliases":["550"],"source":"https://www.newbalance.com.br/new-color-550"},
+ {"brand":"Nike","aliases":["Air Max 90"],"source":"https://www.nike.com.br/nav/categorias/chuteiras/categorias/tenis/modelos/airmax90"},
 ] as const;
 export function findReviewedCasualV3(brand:string,expression:string|null){
  return expression?REVIEWED_CASUAL_MODELS_V3.find(m=>m.brand===brand&&m.aliases.some(a=>normalize(a)===normalize(expression))):undefined;

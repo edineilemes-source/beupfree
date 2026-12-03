@@ -17,7 +17,7 @@ export function assessAwinCompilerV3(item:NormalizedAwinItem){
  const input:V3Input={name:item.product.name,brand:item.product.brand,
   merchant:item.offer.merchantName??item.offer.merchantId,universe:legacy.taxonomy.universe,
   style:legacy.taxonomy.style,activities:legacy.taxonomy.activities,
-  sizes:size&&/^(?:1[5-9]|[2-4]\d|5[0-5])$/.test(size)?[size]:[]};
+  sizes:size&&/^(?:1[5-9]|[2-4]\d|5[0-5])$/.test(size)?[size]:[],colors:item.variant.colour?[item.variant.colour]:[]};
  const v3=discoverV3(input);
  const previous=legacy.eligibility;
  const reasons=previous.reasons.filter(r=>r!=="minimum_requirements_met");

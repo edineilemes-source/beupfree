@@ -88,3 +88,23 @@ test("independent labels: no self-certification, exact denominators, rejects mis
  assert.equal(r.admissionPrecision,0.5);assert.equal(r.admissionRecall,0.5);assert.equal(r.modelPrecision,1);assert.equal(r.modelChecked,1);assert.equal(r.abstained,1);assert.equal(r.populationEstimate,false);
  assert.throws(()=>evaluateV3IndependentLabels(predictions,{cases:[{id:"other"}]}));assert.throws(()=>evaluateV3IndependentLabels(predictions,{cases:[{id:"a",expectedDecision:"ELIGIBLE"}]}));
 });
+
+test("manufacturer evidence corrects real commercial audit classification without approving merges",()=>{
+ for(const [brand,name,expected,sport] of [
+ ["Nike","Tênis Nike Precision 8 Low Masculino","Nike Precision 8 Low","Basquete"],
+ ["Nike","Tênis Nike Downshifter 14","Nike Downshifter 14","Corrida e Caminhada"],
+ ["Asics","Tênis Asics Gel Dedicate 9 Clay","Asics Gel Dedicate 9 Clay","Tennis"],
+ ["Asics","Tênis Asics Solution Speed FF 4 Clay Court Feminino - Laranja - Asics","Asics Solution Speed FF 4 Clay","Tennis"],
+ ["Puma","Tênis Puma Foreverrun Nitro Wns Feminino Laranja","Puma ForeverRun Nitro","Corrida e Caminhada"],
+ ["Fila","Tênis Fila Racer Carbon 3 Masculino Incolor","Fila Racer Carbon 3","Corrida e Caminhada"],
+ ["Asics","Tênis Asics Gel Venture 11","Asics Gel Venture 11","Trilha"]
+ ]){
+  const r=discoverV3({...base,brand,name,style:"UNKNOWN",activities:[]});
+  assert.equal(r.proposal,expected,name);assert.deepEqual(r.sports,[sport]);assert.equal(r.masterMergeAllowed,false);
+ }
+ for(const [brand,name] of [["Fila","Tênis Fila Court 80 Feminino Incolor"],["Fila","Tênis Fila Euro Jogger Vintage"],["New Balance","Tênis New Balance 550"],["Nike","Tênis Nike Air Max 90"]]){
+  assert.equal(evaluateV3({...base,brand,name}).reason,"MANUFACTURER_CASUAL_EVIDENCE",name);
+ }
+ assert.equal(evaluateV3({...base,brand:"Converse",name:"Tênis Chuck Taylor Converse All Star - CT1992 VERDE 34"}).decision,"REVIEW");
+ assert.notEqual(discoverV3({...base,brand:"Olympikus",name:"Tênis Olympikus Corre Supra 2"}).proposal,discoverV3({...base,brand:"Olympikus",name:"Tênis Olympikus Corre Supra"}).proposal);
+});

@@ -4,7 +4,7 @@ import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
 import {findReviewedModelV3,findReviewedCasualV3} from "./reviewedModelsV3";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.4-20261202";
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.5-20261203";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
@@ -81,7 +81,7 @@ export function evaluateV3(input:V3Input){
   return result("REVIEW",brand.reason);
  }
  if(input.universe!=="SNEAKER_CONFIRMED"&&!/\bchuteiras?\b/.test(name)&&!(known&&explicitShoe))return result("REVIEW","FOOTWEAR_UNCERTAIN");
- if(heritage.test(name)||brand.brand==="Reebok"&&/\bclassic\b/.test(name))return result("REVIEW","HERITAGE_MODEL_REQUIRES_EVIDENCE",sports);
+ if(heritage.test(name)||heritage.test(fold(expression??""))||brand.brand==="Reebok"&&/\bclassic\b/.test(name))return result("REVIEW","HERITAGE_MODEL_REQUIRES_EVIDENCE",sports);
  if(casual.test(name))return result(sports.length?"REVIEW":"EXCLUDED",sports.length?"CASUAL_SPORT_CONFLICT":"CASUAL_ONLY",sports);
  if(known)return result("ELIGIBLE","MANUFACTURER_MODEL_EVIDENCE",[...known.sports]);
  if(input.style==="LIFESTYLE"||input.style==="SPORTSWEAR"){
