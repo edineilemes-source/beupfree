@@ -2,7 +2,7 @@ import {evaluateSelectedBrand,normalizeBrandPolicyName} from "./brand-policy";
 import {sportLabelsFromActivities,sportFromLegacyTitle,SPORT_FILTER_OPTIONS,type SportFilterLabel} from "./sports-taxonomy";
 import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
-import {findReviewedModelV3,findReviewedCasualV3} from "./reviewedModelsV3";
+import {findReviewedModelV3,findReviewedCasualV3,requiresFamilyReviewV3} from "./reviewedModelsV3";
 
 export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.6-20261203";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
@@ -87,6 +87,7 @@ export function evaluateV3(input:V3Input){
  const negative=brand.brand?findReviewedCasualV3(brand.brand,expression):undefined;
  const explicitShoe=/\b(?:tenis|sneakers?|chuteiras?)\b/.test(name);
  if(negative&&explicitShoe)return result("EXCLUDED","MANUFACTURER_CASUAL_EVIDENCE");
+ if(brand.brand&&requiresFamilyReviewV3(brand.brand,expression))return result("REVIEW","HERITAGE_MODEL_REQUIRES_EVIDENCE");
  // Exact model evidence plus an unambiguous title brand can support learning
  // without inventing a structured source-brand value. No publication allowed.
  const sports=sportEvidence(input);

@@ -117,3 +117,14 @@ test("V3.5 real audit regression: structured colour is not a global model stopwo
  assert.equal(discoverV3({...base,brand:"Nike",name:"Tênis Nike Revolution 8 Cinza Chumbo",colors:["Cinza Chumbo"]}).proposal,"Nike Revolution 8");
  assert.equal(discoverV3({...base,brand:"Nike",name:"Tênis Nike Revolution 8 Chumbo 40",colors:["Chumbo"],sizes:["40"]}).proposal,"Nike Revolution 8");
 });
+
+test("directed V3.5 review findings become regressions, not independent validation of V3.6",()=>{
+ for(const [brand,name,sports] of [
+ ["Asics","Tênis Asics Court Slide 4 Cinza",["Tennis"]],
+ ["Adidas","Tênis Adidas Game Court 2 Masculino Branco",["Tennis"]],
+ ["Adidas","Tênis Adidas Questar 3 Feminino Azul",["Corrida e Caminhada"]],
+ ["Mizuno","Tênis Mizuno Neo Vista 2 Unissex Branco Mizuno",["Corrida e Caminhada"]]
+ ] as const){const r=discoverV3({...base,brand,name,style:"UNKNOWN",activities:[]});assert.equal(r.proposalKind,"REVIEWED_SEED");assert.deepEqual(r.sports,sports);}
+ for(const [brand,name] of [["Nike","Tênis Nike Air Max AP Masculino Preto e Verde"],["Adidas","Tênis Adidas Grand Court Base 2.0"],["Puma","Tênis Puma Carina Feminino Rose"]])assert.equal(evaluateV3({...base,brand,name}).reason,"MANUFACTURER_CASUAL_EVIDENCE");
+ for(const [brand,name] of [["New Balance","Tênis New Balance 574 V2 Feminino Marrom"],["New Balance","Tênis New Balance 327 V1 Masculino Preto"],["On","Tênis On The Roger Advantage 2 Masculino Branco"]])assert.equal(evaluateV3({...base,brand,name}).decision,"REVIEW");
+});

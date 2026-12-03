@@ -43,6 +43,12 @@ export const REVIEWED_MODELS_V3:readonly ReviewedModelV3[]=[
  {"brand":"Nike","family":"Promina","generation":"","canonicalName":"Nike Promina","aliases":["Promina"],"sports":["Corrida e Caminhada"],"source":"https://www.nike.com/t/promina-mens-walking-shoes-Vl7XgXKA","verifiedOn":"2026-12-03"},
  {"brand":"Adidas","family":"Response Runner","generation":"2","canonicalName":"Adidas Response Runner 2","aliases":["Response Runner 2"],"sports":["Corrida e Caminhada"],"source":"https://www.adidas.com/us/response-runner-2-shoes/KJ1737.html","verifiedOn":"2026-12-03"},
  {"brand":"Asics","family":"Gel Venture","generation":"11","canonicalName":"Asics Gel Venture 11","aliases":["Gel Venture 11"],"sports":["Trilha"],"source":"https://www.asics.com/pt/en-pt/gel-venture-%C2%A011/p/1011C160-403.html","verifiedOn":"2026-12-03"},
+ {"brand":"Olympikus","family":"Challenger","generation":"6","canonicalName":"Olympikus Challenger 6","aliases":["Challenger 6"],"sports":["Corrida e Caminhada"],"source":"https://www.qrcode.olympikus.com.br/tenis-olympikus-challenger-6-43341472-2-031/p","verifiedOn":"2026-12-03"},
+ {"brand":"Nike","family":"Revolution","generation":"8","canonicalName":"Nike Revolution 8","aliases":["Revolution 8"],"sports":["Corrida e Caminhada"],"source":"https://www.nike.com/t/revolution-8-mens-road-running-shoes-U0b8oy8S","verifiedOn":"2026-12-03"},
+ {"brand":"Asics","family":"Court Slide","generation":"4","canonicalName":"Asics Court Slide 4","aliases":["Court Slide 4"],"sports":["Tennis"],"source":"https://www.asics.com/pt/en-pt/court-slide-4/p/1041A483-401.html","verifiedOn":"2026-12-03"},
+ {"brand":"Adidas","family":"GameCourt","generation":"2","canonicalName":"Adidas GameCourt 2","aliases":["GameCourt 2","Game Court 2"],"sports":["Tennis"],"source":"https://www.adidas.com/us/gamecourt-2-tennis-shoes/KI0780.html","verifiedOn":"2026-12-03"},
+ {"brand":"Adidas","family":"Questar","generation":"3","canonicalName":"Adidas Questar 3","aliases":["Questar 3"],"sports":["Corrida e Caminhada"],"source":"https://www.adidas.com/us/questar-3-running-shoes/ID6320.html","verifiedOn":"2026-12-03"},
+ {"brand":"Mizuno","family":"Neo Vista","generation":"2","canonicalName":"Mizuno Neo Vista 2","aliases":["Neo Vista 2"],"sports":["Corrida e Caminhada"],"source":"https://www.mizuno.com.br/tenis-de-corrida-mizuno-neo-vista-2-102328001-009/p","verifiedOn":"2026-12-03"},
 ];
 const normalize=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 export function findReviewedModelV3(brand:string,expression:string|null):ReviewedModelV3|undefined{
@@ -58,7 +64,18 @@ export const REVIEWED_CASUAL_MODELS_V3=[
  {"brand":"Fila","aliases":["Euro Jogger Vintage"],"source":"https://www.fila.com.br/euro-jogger-vintage"},
  {"brand":"New Balance","aliases":["550"],"source":"https://www.newbalance.com.br/new-color-550"},
  {"brand":"Nike","aliases":["Air Max 90"],"source":"https://www.nike.com.br/nav/categorias/chuteiras/categorias/tenis/modelos/airmax90"},
+ {"brand":"Nike","aliases":["Air Max AP"],"source":"https://www.nike.com/ph/w/nike-air-max-lifestyle-13jrmz7yfbz98pddzstp2"},
+ {"brand":"Adidas","aliases":["Grand Court Base 2.0"],"source":"https://www.adidas.com.br/tenis-grand-court-base-2.0/IV1970.html"},
+ {"brand":"Puma","aliases":["Carina"],"source":"https://br.puma.com/colecoes/lifestyle/carina"},
 ] as const;
 export function findReviewedCasualV3(brand:string,expression:string|null){
  return expression?REVIEWED_CASUAL_MODELS_V3.find(m=>m.brand===brand&&m.aliases.some(a=>normalize(a)===normalize(expression))):undefined;
 }
+
+// Manufacturer evidence of a lifestyle family does not establish the exact suffix/generation.
+// Hold these expressions for verification, rather than treating them as sports shoes.
+export const V3_FAMILY_REVIEW_EVIDENCE=[
+ {brand:"New Balance",aliases:["327 V1","574 V2"],sources:["https://www.newbalance.com.br/tenis-new-balance-327-unisex-1325285/p","https://www.newbalance.com/mens-shop-by-activity/lifestyle/lifestyle-shoes/"]},
+ {brand:"On",aliases:["The Roger Advantage 2"],sources:["https://www.on.com/pt-br/collection/the-roger"]}
+] as const;
+export function requiresFamilyReviewV3(brand:string,expression:string|null){return Boolean(expression&&V3_FAMILY_REVIEW_EVIDENCE.some(x=>x.brand===brand&&x.aliases.some(a=>normalize(a)===normalize(expression))));}
