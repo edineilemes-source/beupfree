@@ -49,3 +49,24 @@ test("structured AWIN color cannot remove the Carbon model token",()=>{
  assert.equal(r.variantEvidence.colourFromFeed,"Carbon");
  assert.equal(r.masterMergeAllowed,false);
 });
+
+import {officialSourceLead,researchQueries} from "../../../shared/product-knowledge/v3ResearchSources";
+test("free source discovery: official domains only, tracking stripped, no automatic approval",()=>{
+ assert.equal(officialSourceLead("Nike","https://www.nike.com.br/tenis-xyz?token=private#fragment")?.url,"https://www.nike.com.br/tenis-xyz");
+ for(const url of ["https://nike.com.br.evil.test/p","https://evil.test/nike.com.br","https://nike.com.br@evil.test/p","http://www.nike.com.br/p","https://www.nike.com.br:8443/p","https://www.nike.com.br/checkout/order","https://www.nike.com.br/"])assert.equal(officialSourceLead("Nike",url),null,url);
+ assert.equal(officialSourceLead("Nike","https://www.adidas.com.br/p"),null);
+ assert.equal(officialSourceLead("constructor","https://example.com/p"),null);
+ assert.ok(researchQueries("Nike","Nike Revolution 9")[0].query.includes("site:nike.com.br"));
+ assert.equal(researchQueries("Umbro","Umbro Modelo")[0].domain,null);
+ const k=createV3FeedKnowledge();
+ const x=item({brand_name:"Nike",product_name:"Tênis Nike Modelo Desconhecido Corrida",merchant_deep_link:"https://www.nike.com.br/tenis-xyz?tracking=private"});
+ const a=assessAwinCompilerV3(x);
+ k.add(a,x);k.add(a,x);
+ const q=k.report();
+ assert.equal(q.researchQueue[0].sourceLeads.length,1);
+ assert.equal(q.researchQueue[0].state,"AWAITING_SOURCE_REVIEW");
+ assert.equal(q.researchPolicy.externalRequests,0);
+ assert.equal(q.researchPolicy.verifiedByDiscovery,0);
+ assert.equal(q.documentedModels.length,0);
+ assert.equal(q.publishAllowed,false);
+});

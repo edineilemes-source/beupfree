@@ -2,12 +2,14 @@
  * of the existing price, availability, source and identity checks.
  * No writes, no cross-store merging, no new commercial identity from a guess. */
 import type {NormalizedAwinItem} from "./types";
+import {officialSourceLead,researchQueries,type V3SourceLead} from "../../../shared/product-knowledge/v3ResearchSources";
 import {assessAwinCatalogCandidate} from "./catalogCandidate";
 import {discoverV3,reviewExpressionV3,COMPILER_V3_VERSION,type V3Input} from "../../../shared/product-knowledge/compilerV3";
 import {normalizeBrandPolicyName} from "../../../shared/product-knowledge/brand-policy";
 
 export const V3_ADMISSION_VERSION="uppulse-v3-commercial-1";
-export const V3_REPORT_SUFFIX=".compiler-v3-commercial-1.json";
+// Immutable report keys include the compiler revision AND report schema revision.
+export const V3_REPORT_SUFFIX="."+V3_ADMISSION_VERSION+"."+COMPILER_V3_VERSION+".research-1.json";
 
 export function assessAwinCompilerV3(item:NormalizedAwinItem){
  const legacy=assessAwinCatalogCandidate(item);
@@ -49,10 +51,10 @@ export function assessAwinCompilerV3(item:NormalizedAwinItem){
 type Admission=ReturnType<typeof assessAwinCompilerV3>;
 export function createV3FeedKnowledge(){
  const models=new Map<string,{identity:NonNullable<Admission["modelIdentity"]>;records:number;stagingEligible:number}>();
- const research=new Map<string,{expression:string;brand:string;records:number;stagingEligible:number;reasons:Set<string>}>();
+ const research=new Map<string,{expression:string;brand:string;records:number;stagingEligible:number;reasons:Set<string>;sourceLeads:Map<string,V3SourceLead>}>();
  const counts={inspected:0,eligible:0,excluded:0,review:0,documented:0,unknown:0};
  return {
-  add(r:Admission){
+  add(r:Admission,item?:NormalizedAwinItem){
    counts.inspected++;
    const eligible=r.eligibility.status==="IN_SCOPE_CONFIRMED";
    if(eligible)counts.eligible++;else if(r.eligibility.status==="OUT_OF_SCOPE_CONFIRMED")counts.excluded++;else counts.review++;
@@ -65,14 +67,18 @@ export function createV3FeedKnowledge(){
    if(r.researchExpression&&r.v3.brand){
     counts.unknown++;
     const key=JSON.stringify([r.v3.brand,r.researchExpression.toLowerCase()]);
-    const m=research.get(key)??{expression:r.researchExpression,brand:r.v3.brand,records:0,stagingEligible:0,reasons:new Set<string>()};
+    const m=research.get(key)??{expression:r.researchExpression,brand:r.v3.brand,records:0,stagingEligible:0,reasons:new Set<string>(),sourceLeads:new Map<string,V3SourceLead>()};
     m.records++;if(eligible)m.stagingEligible++;
-    m.reasons.add(r.v3.reason);research.set(key,m);
+    m.reasons.add(r.v3.reason);
+    const lead=officialSourceLead(r.v3.brand,item?.offer.merchantUrl);
+    if(lead){m.sourceLeads.set(lead.url,lead);if(m.sourceLeads.size>3){const last=[...m.sourceLeads.keys()].sort().at(-1)!;m.sourceLeads.delete(last);}}
+    research.set(key,m);
    }
   },
   report(){return {version:V3_ADMISSION_VERSION,compilerVersion:COMPILER_V3_VERSION,
    ...counts,documentedModels:[...models.values()].sort((a,b)=>b.records-a.records||a.identity.canonicalName.localeCompare(b.identity.canonicalName)),
-   researchQueue:[...research.values()].map(m=>({...m,reasons:[...m.reasons].sort()})).sort((a,b)=>b.records-a.records||a.expression.localeCompare(b.expression)),
+   researchPolicy:{mode:"AUTOMATIC_FEED_SOURCE_DISCOVERY",externalRequests:0,verifiedByDiscovery:0,approvalRequired:true},
+   researchQueue:[...research.values()].map(({sourceLeads,...m})=>({...m,reasons:[...m.reasons].sort(),sourceLeads:[...sourceLeads.values()].sort((a,b)=>a.url.localeCompare(b.url)),queries:researchQueries(m.brand,m.expression),state:"AWAITING_SOURCE_REVIEW" as const})).sort((a,b)=>b.records-a.records||a.expression.localeCompare(b.expression)),
    masterMergeAllowed:false,publishAllowed:false,precisionMeasured:false};}
  };
 }

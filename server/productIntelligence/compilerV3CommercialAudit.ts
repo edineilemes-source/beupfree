@@ -25,7 +25,7 @@ export function createCommercialAuditV3(){
    const item=normalizeAwinItem({raw,rowNumber:summary.inspected},{feedId});
    if(isInvalidAwinItem(item)){summary.invalid++;m.invalid++;for(const reason of item.reasons)inc("RAW_"+reason);return;}
    summary.normalized++;
-   const r=assessAwinCompilerV3(item);knowledge.add(r);
+   const r=assessAwinCompilerV3(item);knowledge.add(r,item);
    const eligible=r.eligibility.status==="IN_SCOPE_CONFIRMED";
    const key=eligible?"eligible":r.eligibility.status==="OUT_OF_SCOPE_CONFIRMED"?"excluded":"review";
    summary[key]++;m[key]++;

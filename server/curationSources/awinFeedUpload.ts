@@ -11,6 +11,7 @@ import {readFileSync,statSync} from "node:fs";
 import {join} from "node:path";
 import {parseAwinCsv} from "../integrations/awin/csv";
 import {normalizeAwinItem,isInvalidAwinItem} from "../integrations/awin/normalize";
+import {COMPILER_V3_VERSION} from "../../shared/product-knowledge/compilerV3";
 import {assessAwinCompilerV3,createV3FeedKnowledge,V3_REPORT_SUFFIX} from "../integrations/awin/compilerV3Admission";
 import {masterPipelineCoverage} from "./masterPipeline";
 import {VERSIONS} from "../productIdentity/contracts";
@@ -96,7 +97,7 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
     if(isInvalidAwinItem(item)){stats.invalid++;for(const reason of item.reasons){bucket(stats.reasons,"RAW_"+reason);issue("RAW_"+reason)}recordIssues();continue}
     stats.normalized++;
     const result=assessAwinCompilerV3(item);
-    knowledge.add(result);
+    knowledge.add(result,item);
     // Existing original Product Master parser runs for every normalized feed row.
     // Ambiguity is recorded separately; matching is done by the historical sidecar,
     // never guessed from this first-stage feed inspection.
@@ -179,7 +180,7 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
   const name=merchant+"-"+feedId+"-"+hash.slice(0,16)+".csv.gz.report.json"+V3_REPORT_SUFFIX;
   try{
    const report=JSON.parse(await readFile(join(root,name),"utf8"));
-   if(report.sha256!==hash||report.merchant!==merchant||report.feedId!==feedId||!report.v3Knowledge)return res.status(409).json({code:"REPORT_IDENTITY_MISMATCH"});
+   if(report.sha256!==hash||report.merchant!==merchant||report.feedId!==feedId||report.v3Knowledge?.compilerVersion!==COMPILER_V3_VERSION)return res.status(409).json({code:"REPORT_IDENTITY_MISMATCH"});
    res.setHeader("Cache-Control","no-store");
    return res.json(report.v3Knowledge);
   }catch{return res.status(404).json({code:"V3_KNOWLEDGE_REPORT_NOT_FOUND"})}
