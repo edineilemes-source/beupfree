@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 type RegisteredStore={id:string;name:string;provider:string;externalMerchantId:string;active:boolean;feeds:Array<{id:string;externalFeedId:string;name:string|null;active:boolean;lastSeenAt:string|null;lastImportCompletedAt:string|null}>};
 type Issue={row:number;name:string;reason:string};
 type MasterReviewIssue={row:number;name:string;reason:string;productKey:string};
-type Audit={status:string;merchant:string;feedId:string;storedName:string;sha256:string;
+type Audit={v3Summary?:{version:string;compilerVersion:string;inspected:number;eligible:number;excluded:number;review:number;documented:number;unknown:number;researchTotal:number;documentedModelTotal:number};v3ResearchPreview?:{expression:string;brand:string;records:number;stagingEligible:number;reasons:string[]}[];status:string;merchant:string;feedId:string;storedName:string;sha256:string;
  masterSummary?:{inspected:number;unresolved:number;stageCandidates:number;byReason:Record<string,number>;parserVersion:string};masterReviews?:MasterReviewIssue[];masterReviewsTotal?:number;
  stats:{rows:number;normalized:number;invalid:number;priceStates:Record<string,number>;
  taxonomy:Record<string,number>;eligibility:Record<string,number>;reasons:Record<string,number>};
@@ -383,6 +383,14 @@ export default function AwinFeedUpload(){
       {Object.entries(report.stats.reasons).sort((a,b)=>b[1]-a[1]).map(([reason,total])=><tr className="border-b" key={reason}><td className="p-2">{reason}</td><td className="p-2 text-right">{format(total)}</td></tr>)}
      </tbody></table></div>}
     </div>
+    {report.v3Summary&&<section className="space-y-2 rounded-md border p-3" data-testid="compiler-v3-feed-report">
+     <h3 className="font-semibold">Compilador V3 — triagem esportiva 37 marcas / 21 esportes</h3>
+     <p className="text-sm">Analisados: {format(report.v3Summary.inspected)} · Aceitos: {format(report.v3Summary.eligible)} · Em revisão: {format(report.v3Summary.review)} · Excluídos: {format(report.v3Summary.excluded)}</p>
+     <p className="text-sm">Modelos documentados: {format(report.v3Summary.documentedModelTotal)} · Registros associados: {format(report.v3Summary.documented)} · Expressões para pesquisa: {format(report.v3Summary.researchTotal)}</p>
+     <p className="text-xs text-muted-foreground">O V3 restringe a admissão; preço, estoque, link, imagem e identidade histórica continuam obrigatórios. Modelos candidatos não autorizam fusão ou publicação. Precisão real ainda não medida.</p>
+     <a className="text-sm font-semibold underline" href={"/api/admin/awin-feeds/report/"+report.merchant+"/"+report.feedId+"/"+report.sha256+"/compiler-v3"} target="_blank" rel="noreferrer">Abrir relatório completo do conhecimento e fila de pesquisa</a>
+     {(report.v3ResearchPreview?.length??0)>0&&<div className="max-h-48 overflow-y-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Prioridades de pesquisa</th><th>Ocorrências</th></tr></thead><tbody>{report.v3ResearchPreview?.map(row=><tr key={row.brand+" "+row.expression}><td>{row.expression}</td><td className="text-right">{format(row.records)}</td></tr>)}</tbody></table></div>}
+    </section>}
     {report.masterSummary&&<div className="space-y-2" data-testid="master-automatic-report">
      <h3 className="font-semibold">Robô de identificação — Produto Mestre original</h3>
      <p className="text-sm text-muted-foreground">Parser {report.masterSummary.parserVersion} · {format(report.masterSummary.inspected)} registros analisados automaticamente · {format(report.masterSummary.unresolved)} com ambiguidades de identidade. Divergências não geram fusão automática nem publicação.</p>
