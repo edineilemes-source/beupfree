@@ -1,6 +1,7 @@
 import {GENDERS, AGE_GROUPS, titleDemographics, demographicSelection, demographicFacets, type Gender, type AgeGroup} from "@shared/demographicTaxonomy";
 import {normalizeColorName, translateColorName} from "@shared/colorNormalization";
 import {interpretColor, colorFamily} from "@shared/colorTaxonomy";
+import {SPORT_FILTER_OPTIONS,sportLabelsFromActivities,sportFromLegacyTitle,sportLabelFromSelection} from "@shared/product-knowledge/sports-taxonomy";
 
 export interface CatalogBestOffer {
   id?: string;
@@ -184,39 +185,15 @@ function legacySizeOf(p: CatalogProduct): string | null {
   return String(sizes[sizes.length - 1]);
 }
 
-const MODALITY_RULES: { label: string; terms: string[] }[] = [
-  { label: "Corrida", terms: ["corrida", "running"] },
-  { label: "Caminhada", terms: ["caminhada"] },
-  { label: "Treino", terms: ["treino", "academia", "training", "fitness", "crossfit"] },
-  { label: "Futebol", terms: ["futebol", "futsal", "society", "chuteira"] },
-  { label: "Basquete", terms: ["basquete", "basketball"] },
-  { label: "Vôlei", terms: ["vôlei", "volei", "volleyball"] },
-  { label: "Skate", terms: ["skate"] },
-  {
-    label: "Casual",
-    terms: ["casual", "slip on", "slip-on", "slipon", "conforto", "passeio", "escolar", "lifestyle"],
-  },
-];
-
-const CANONICAL_ACTIVITIES: Record<string, string> = {
-  RUNNING: "Corrida", WALKING: "Caminhada", TRAINING: "Treino",
-  FOOTBALL: "Futebol", FUTSAL: "Futebol", BASKETBALL: "Basquete",
-  SKATE: "Skate", LIFESTYLE: "Casual",
-};
 export function modalitiesOf(p: CatalogProduct): string[] {
-  if (p.activities !== undefined) return [...new Set(p.activities.map(code => CANONICAL_ACTIVITIES[code] ?? code))];
-  const legacy = legacyModalityOf(p);
-  return legacy ? [legacy] : [];
+  // Structured codes are authoritative even when the list is empty.
+  // Do not invent labels from titles for operational products.
+  if (p.activities !== undefined) return sportLabelsFromActivities(p.activities);
+  const inferred = sportFromLegacyTitle(p.mainName);
+  return inferred ? [inferred] : [];
 }
 export function modalityOf(p: CatalogProduct): string | null {
   return modalitiesOf(p)[0] ?? null;
-}
-function legacyModalityOf(p: CatalogProduct): string | null {
-  const lower = p.mainName.toLowerCase();
-  for (const rule of MODALITY_RULES) {
-    if (rule.terms.some((t) => lower.includes(t))) return rule.label;
-  }
-  return null;
 }
 
 // Tipo de produto. O catálogo é majoritariamente calçado, mas o menu também
@@ -340,7 +317,7 @@ export function applyFilters(products: CatalogProduct[], f: CatalogFilters): Cat
       if (!age || !demographicSelection("idade",f.idade).includes(AGE_GROUPS.find(x=>x.label===age)!.id)) return false;
     }
     if (f.modalidade.length > 0) {
-      if (!modalitiesOf(p).some(m => f.modalidade.includes(m))) return false;
+      if (!modalitiesOf(p).some(m => f.modalidade.some(s => sportLabelFromSelection(s)===m))) return false;
     }
     if (f.tipo.length > 0) {
       if (!f.tipo.includes(typeOf(p))) return false;
@@ -422,8 +399,7 @@ export function computeFacets(products: CatalogProduct[]): CatalogFacets {
     const age = ageOf(p);
     if (age) bump(idadeCounts, age);
 
-    const modalidade = modalityOf(p);
-    if (modalidade) bump(modalidadeCounts, modalidade);
+    for (const modalidade of modalitiesOf(p)) bump(modalidadeCounts, modalidade);
 
     bump(tipoCounts, typeOf(p));
 
@@ -459,9 +435,9 @@ export function computeFacets(products: CatalogProduct[]): CatalogFacets {
 
   const generos = demographicFacets("genero", GENDERS.map(x=>({value:x.value,count:generoCounts.get(x.label)??0})));
   const idades = demographicFacets("idade", AGE_GROUPS.map(x=>({value:x.value,count:idadeCounts.get(x.label)??0})));
-  const modalidades = Array.from(modalidadeCounts.entries())
-    .map(([label, count]) => ({ label, count }))
-    .sort((a, b) => b.count - a.count);
+  const modalidades = SPORT_FILTER_OPTIONS.map(label => ({
+    label, count: modalidadeCounts.get(label) ?? 0,
+  }));
   const tipos = orderedFacet(tipoCounts, TIPO_ORDER);
 
   return {
@@ -532,7 +508,7 @@ export function computeCrossFacets(
     ),
     generos: genero.generos,
     idades: idade.idades,
-    modalidades: withSelected(modalidade.modalidades, filters.modalidade),
+    modalidades: modalidade.modalidades,
     tipos: withSelected(tipo.tipos, filters.tipo),
     avaliacoes: avaliacao.avaliacoes,
     priceMin: preco.priceMin,
@@ -564,6 +540,10 @@ export function preserveSelectedFacets(facets: CatalogFacets, filters: Pick<Cata
   for (const [facet, filter] of Object.entries(dimensions) as [keyof typeof dimensions, MultiFilterKey][]) {
     result[facet] = withSelected((facets[facet] ?? []).filter(item => item.count > 0 || filters[filter].includes(item.label)), filters[filter]);
   }
+  // Never add legacy or unknown sports into the customer-visible options.
+  result.modalidades=SPORT_FILTER_OPTIONS.map(label=>({
+    label,count:facets.modalidades.find(item=>item.label===label)?.count??0,
+  }));
   for (const [facet, dimension] of [["generos","genero"],["idades","idade"]] as const) {
     const selected=demographicSelection(dimension,filters[dimension]);
     result[facet]=demographicFacets(dimension,facets[facet]).filter(x=>x.count>0||selected.includes(x.value));

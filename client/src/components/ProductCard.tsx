@@ -1,4 +1,5 @@
 import MasterOffers from "./MasterOffers";
+import {commercialOfferLink} from "@/lib/commercialOfferLink";
 // A Ficha Inteligente permanece no projeto, mas fica desativada na versão comercial V1.
 // Ativação futura exige configuração explícita e homologação da funcionalidade.
 export const SHOW_INTELLIGENT_CARD = import.meta.env?.VITE_UPPULSE_INTELLIGENT_CARD_ENABLED === "true";
@@ -82,6 +83,7 @@ export default function ProductCard({
     demonstrative,
   });
   const safePrice = favoriteProduct.price;
+  const purchaseUrl = commercialOfferLink(affiliateUrl);
   const safeOldPrice = favoriteProduct.oldPrice;
   const computedDiscount = favoriteProduct.discount;
   const badges = getProductBadges({
@@ -210,10 +212,10 @@ export default function ProductCard({
         <Button
           className="mt-3 w-full gap-2"
           variant={soldOut ? "outline" : "default"}
-          disabled={soldOut}
+          disabled={soldOut || (!demonstrative && !purchaseUrl)}
           onClick={soldOut ? undefined : () => {
             if (demonstrative) requestDemoProductNotice(referenceUrl);
-            else window.open(affiliateUrl, "_blank", "noopener,noreferrer");
+            else if (purchaseUrl) window.open(purchaseUrl, "_blank", "noopener,noreferrer");
           }}
           data-testid={`button-buy-${id}`}
         >
@@ -225,7 +227,7 @@ export default function ProductCard({
           ) : (
             <>
               <ExternalLink className="h-4 w-4" />
-              {demonstrative ? "Ver referência" : "Ver oferta"}
+              {demonstrative ? "Ver referência" : purchaseUrl ? "Ver oferta" : "Link indisponível"}
             </>
           )}
         </Button>

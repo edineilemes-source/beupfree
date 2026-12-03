@@ -1,0 +1,57 @@
+name: UpPulse 37 Marcas e 21 Esportes
+on:
+  push:
+    branches: [feat/uppulse-37-marcas-21-esportes-20261130]
+    paths:
+      - 'shared/product-knowledge/**'
+      - 'client/src/lib/catalogFilters.ts'
+      - 'client/src/pages/CatalogV2.tsx'
+      - 'client/src/components/CatalogFilterSidebarV2.test.ts'
+      - 'server/catalogSearchProjection/repository.test.ts'
+      - 'client/src/lib/catalogState.ts'
+      - 'client/src/lib/sportsFilterContract.test.ts'
+      - 'client/src/components/CatalogFilterSidebar.tsx'
+      - 'client/src/components/FilterSidebar.tsx'
+      - 'client/src/lib/catalogState.test.ts'
+      - 'server/productIdentity/facets.missao8.test.ts'
+      - 'client/src/components/CatalogFilterSidebarV2.tsx'
+      - 'client/src/components/CatalogOrganizer.test.ts'
+      - 'server/catalogSearchProjection/repository.ts'
+      - 'server/publicCatalog/operational.ts'
+      - 'server/publicCatalog/operational.test.ts'
+      - 'scripts/uppulse_codespace_agent.py'
+      - 'scripts/uppulse_codespace_agent.test.py'
+      - 'scripts/uppulse_bridge_install.sh'
+      - 'scripts/uppulse_preview_37_21_start.sh'
+      - 'scripts/uppulse_preview_37_21_refresh.sh'
+      - 'package.json'
+      - '.github/workflows/uppulse-37-brands-21-sports.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  filters:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Bridge preview allowlist and Python syntax
+        run: |
+          python3 -m py_compile scripts/uppulse_codespace_agent.py scripts/uppulse_codespace_agent.test.py
+          python3 scripts/uppulse_codespace_agent.test.py
+          bash -n scripts/uppulse_bridge_install.sh
+          bash -n scripts/uppulse_preview_37_21_start.sh
+          bash -n scripts/uppulse_preview_37_21_refresh.sh
+      - run: npm ci
+      - name: TypeScript
+        run: npm run check
+      - name: Contracts - 37 brands and exact 21 sports
+        run: node --import tsx --test shared/product-knowledge/brand-policy.test.ts shared/product-knowledge/brand-compiler-expansion.test.ts shared/product-knowledge/sports-taxonomy.test.ts client/src/lib/sportsFilterContract.test.ts client/src/components/CatalogFilterSidebarV2.test.ts server/catalogSearchProjection/repository.test.ts server/publicCatalog/operational.test.ts
+      - name: Full unit suite
+        run: npm run test:unit
+      - name: Build
+        run: npm run build

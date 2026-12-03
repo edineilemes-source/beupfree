@@ -1,0 +1,43 @@
+name: UpPulse AWIN Name Audit - Read Only
+on:
+  push:
+    branches: [feat/uppulse-conhecimento-auditoria-feeds-reais-20261130]
+    paths:
+      - 'scripts/product-knowledge-db-shadow.ts'
+      - 'scripts/product-knowledge-db-shadow.test.ts'
+      - 'shared/product-knowledge/**'
+      - 'scripts/uppulse_codespace_agent.py'
+      - 'scripts/uppulse_codespace_agent.test.py'
+      - 'scripts/uppulse_bridge_install.sh'
+      - 'package.json'
+      - '.github/workflows/uppulse-knowledge-db-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit-readonly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bridge syntax and allowlisted action
+        run: |
+          python3 -m py_compile scripts/uppulse_codespace_agent.py scripts/uppulse_codespace_agent.test.py
+          python3 scripts/uppulse_codespace_agent.test.py
+          bash -n scripts/uppulse_bridge_install.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: TypeScript typecheck
+        run: npm run check
+      - name: Shadow + SQL transaction contract tests
+        run: node --import tsx --test shared/product-knowledge/shadow.test.ts scripts/product-knowledge-db-shadow.test.ts
+      - name: Full unit regression
+        run: npm run test:unit
+      - name: Build
+        run: npm run build

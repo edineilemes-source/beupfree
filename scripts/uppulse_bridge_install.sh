@@ -3,7 +3,16 @@
 # because GitHub repository access alone cannot run a terminal in Codespaces.
 set -Eeuo pipefail
 cd /workspaces/uppulse-homologacao/missao9/codigo
-ref=origin/feat/uppulse-missao10-supercatalogo
+ref="${UPPULSE_BRIDGE_SOURCE_REF:-origin/feat/uppulse-missao10-supercatalogo}"
+case "$ref" in
+  origin/feat/uppulse-missao10-supercatalogo|origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130|origin/feat/uppulse-37-marcas-21-esportes-20261130|origin/homolog/uppulse-consolidado-20261201) ;;
+  *) echo "BRIDGE_SOURCE_BRANCH_NOT_APPROVED";exit 2 ;;
+esac
+if [[ "$ref" == origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130 || "$ref" == origin/feat/uppulse-37-marcas-21-esportes-20261130 || "$ref" == origin/homolog/uppulse-consolidado-20261201 ]];then
+  if [[ "$(git rev-parse "$ref" 2>/dev/null)" != "$(git rev-parse FETCH_HEAD 2>/dev/null)" ]];then
+    echo "BRIDGE_SOURCE_SHA_MISMATCH";exit 2
+  fi
+fi
 target="$HOME/.local/share/uppulse-bridge"
 # Worktrees can use a .git FILE. Ask Git for the actual metadata directory.
 git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null)" || {
@@ -101,7 +110,7 @@ if ! tail -20 "$state/bridge.log" | grep -q UPPULSE_BRIDGE_READY;then
  exit 2
 fi
 echo "UPPULSE_BRIDGE_READY: GitHub Issues queue active (after dependency preflight)"
-echo "Actions: STATUS, VALIDAR, PREVIEW (5011-5015), PARAR PREVIEW, INTEGRAR_AWIN (clone only)"
+echo "Actions: STATUS, VALIDAR, PREVIEW (5011-5015), PARAR PREVIEW, INTEGRAR_AWIN, AUDITAR_NOMES, AUDITAR_WORKTREE (both read-only)"
 echo "Catalog writes only through owner-authorized INTEGRAR_AWIN on verified clone; no reset/checkout/commit/push"
 echo
 echo "Recovery installed on terminal attach; stopped Codespace still requires opening the workspace; postStart rebuild hook not yet verified"

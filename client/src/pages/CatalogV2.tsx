@@ -1,3 +1,5 @@
+import {commercialOfferLink} from "@/lib/commercialOfferLink";
+import {findSelectedBrandFromField} from "@shared/product-knowledge/brand-policy";
 import MasterOffers from "@/components/MasterOffers";
 import {DEMOGRAPHIC_FILTER_VERSION} from "@shared/demographicTaxonomy";
 import {COLOR_FILTER_CONTRACT_VERSION} from "@shared/colorTaxonomy";
@@ -53,6 +55,7 @@ interface ProductsResponse {
   limit?: number;
   offset?: number;
   serverDriven?: boolean;
+  selectedBrandPolicy?: boolean;
   colorTaxonomyVersion?: string;
   colorFilterContractVersion?: string;
   catalogSource?: "demo" | "operational";
@@ -227,12 +230,13 @@ function PromoTile({ product }: { product: CatalogProduct }) {
           type="button"
           size="sm"
           className="mt-3 w-full"
+          disabled={!demonstrative && !commercialOfferLink(product.bestOffer?.affiliateUrl)}
           onClick={() => {
             if (demonstrative) requestDemoProductNotice(product.bestOffer?.referenceUrl ?? undefined);
-            else if (product.bestOffer?.affiliateUrl) window.open(product.bestOffer.affiliateUrl, "_blank", "noopener,noreferrer");
+            else { const href=commercialOfferLink(product.bestOffer?.affiliateUrl); if(href)window.open(href, "_blank", "noopener,noreferrer"); }
           }}
         >
-          {demonstrative ? "Ver referência" : "Ver oferta"}
+          {demonstrative ? "Ver referência" : commercialOfferLink(product.bestOffer?.affiliateUrl) ? "Ver oferta" : "Link indisponível"}
         </Button>
       </div>
     </div>
@@ -304,7 +308,7 @@ export default function CatalogV2() {
 
   const clearQuery = () => setLocation(catalogLocation(clearStructuredQuerySearch(search)));
 
-  const { data: pagesData, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<ProductsResponse>({
+  const { data: pagesData, isLoading, isError, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<ProductsResponse>({
     queryKey: ["/api/products", COLOR_FILTER_CONTRACT_VERSION, DEMOGRAPHIC_FILTER_VERSION, sortMode, query, filters],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
@@ -333,14 +337,16 @@ export default function CatalogV2() {
     },
   });
   const data = pagesData?.pages[0];
+  const preview37=data?.selectedBrandPolicy===true || import.meta.env.VITE_UPPULSE_37_PREVIEW==="true";
   const products = useMemo(() => {
     const seen = new Set<string>();
     return (pagesData?.pages ?? []).flatMap(page => page.products).filter(product => {
+      if(preview37&&!findSelectedBrandFromField(brandNameOf(product)))return false;
       if (seen.has(product.id)) return false;
       seen.add(product.id);
       return true;
     });
-  }, [pagesData]);
+  }, [pagesData,preview37]);
   useEffect(() => {
     const node = loadMoreRef.current;
     if (!node || !hasNextPage || brandGrouping) return;
@@ -410,6 +416,15 @@ export default function CatalogV2() {
   return (
     <div className="flex min-h-screen flex-col bg-muted/35">
       <Header />
+      {preview37 && (
+        <div className="border-b border-emerald-500 bg-emerald-50 px-4 py-2 text-center text-sm font-bold text-emerald-950"
+          role="status" data-testid="uppulse-homologacao-37-21">
+          HOMOLOGAÇÃO 5015 — 37 marcas selecionadas · 21 esportes
+          {import.meta.env.DEV && import.meta.env.VITE_UPPULSE_37_PREVIEW==="true" && (
+            <a href="/homologacao" className="ml-3 rounded-md bg-emerald-800 px-3 py-1 text-white underline" data-testid="homologacao-link">TESTE COMPLETO: TODAS AS FUNÇÕES</a>
+          )}
+        </div>
+      )}
 
       <Hero products={products} />
 
@@ -426,7 +441,7 @@ export default function CatalogV2() {
                 <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
                   <Tag className="h-3.5 w-3.5" />
                 </span>
-                {query ? `Resultados para "${query}"` : catalogDemonstrative ? "Produtos demonstrativos" : "Produtos com desconto"}
+                {query ? `Resultados para "${query}"` : catalogDemonstrative ? "Produtos demonstrativos" : "Produtos esportivos"}
               </h2>
               {query && (
                 <button
@@ -467,6 +482,8 @@ export default function CatalogV2() {
           emptyState={catalogEmptyState(resultTotal, filters, query)}
           demonstrative={catalogDemonstrative}
           resultsRef={resultsStartRef}
+          onRetry={() => void refetch()}
+          onResetSearch={() => setLocation("/catalogo")}
         >
           <CatalogOrganizer filters={filters} products={visible} sortMode={sortMode}
             onSortChange={setSortMode} serverDriven={serverDriven} total={resultTotal}

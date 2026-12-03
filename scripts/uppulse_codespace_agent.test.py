@@ -44,4 +44,156 @@ class BridgeContract(unittest.TestCase):
  def test_explicit_fixed_branch_and_allowed_ports(self):
   self.assertEqual(bridge.BRANCH,"feat/uppulse-missao10-supercatalogo")
   self.assertEqual(bridge.PORTS,{5011,5012,5013,5014,5015})
+ def test_preview_37_is_branch_pinned_sha_and_only_port_5015(self):
+  sha="b"*40
+  correct={"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5015,"profile":"basic"}
+  self.assertEqual(bridge.parse("PREVIEW",json.dumps(correct)),correct)
+  for malicious in [
+   {"commit":sha,"branch":"main","port":5015},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5013},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5011},
+   {"commit":sha,"branch":bridge.AUDIT_BRANCH,"port":5015},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5015,"command":"git reset --hard"},
+   {"commit":"not-sha","branch":bridge.PREVIEW_37_BRANCH,"port":5015},
+  ]:
+   with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(malicious))
+  self.assertEqual(bridge.parse("PREVIEW",json.dumps({"commit":sha,"port":5011})),{"commit":sha,"port":5011})
+  with self.assertRaises(ValueError):
+   bridge.snapshot(sha,"main")
+ def test_preview_37_calls_isolated_snapshot_with_pinned_branch(self):
+  from pathlib import Path
+  sha="b"*40
+  fake=Path("/tmp/up-pinned-preview-37-test")
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17-audit","127.0.0.1","5436",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"own",return_value=None), \
+   patch.object(bridge,"cmd",return_value=""), \
+   patch.object(bridge,"snapshot",return_value=fake) as snapshot, \
+   patch.object(bridge,"validate",side_effect=RuntimeError("TEST_FAILS")), \
+   patch.object(bridge.shutil,"rmtree") as rm:
+   with self.assertRaisesRegex(RuntimeError,"TEST_FAILS"):
+    bridge.serve(sha,5015,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_called_once_with(sha,bridge.PREVIEW_37_BRANCH)
+   rm.assert_called_once_with(fake,ignore_errors=True)
+ def test_preview_37_rejects_wrong_db_clone_and_port_without_services(self):
+  sha="b"*40
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17","127.0.0.1","5435",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):
+    bridge.serve(sha,5015,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_not_called()
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_37_PORT_NOT_ALLOWED"):
+    bridge.serve(sha,5013,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_not_called()
+ def test_unified_homolog_branch_locked_to_port_5015_and_validated_sha(self):
+  sha="c"*40
+  for action,body in [
+   ("PREVIEW",{"commit":sha,"port":5015,"profile":"basic","branch":bridge.HOMOLOG_BRANCH}),
+   ("VALIDAR",{"commit":sha,"profile":"unit","branch":bridge.HOMOLOG_BRANCH}),
+  ]:
+   self.assertEqual(bridge.parse(action,json.dumps(body)),body)
+  for body in [
+   {"commit":sha,"port":5013,"branch":bridge.HOMOLOG_BRANCH},
+   {"commit":sha,"port":5011,"branch":bridge.HOMOLOG_BRANCH},
+   {"commit":sha,"port":5015,"branch":"main"},
+   {"commit":sha,"port":5015,"branch":bridge.AUDIT_BRANCH},
+   {"commit":sha,"port":5015,"branch":bridge.HOMOLOG_BRANCH,"command":"rm -rf /"},
+  ]:
+   with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(body))
+  with self.assertRaises(ValueError):
+   bridge.parse("VALIDAR",json.dumps({"commit":sha,"branch":"main"}))
+ def test_worktree_audit_empty_args_only_and_no_local_modification(self):
+  self.assertEqual(bridge.parse("AUDITAR_WORKTREE","{}"),{})
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_WORKTREE",'{"include_contents":true}')
+  calls=[]
+  def cmd(argv,**kwargs):
+   calls.append(argv)
+   if argv[:3]==["git","rev-parse","HEAD"]:return "a"*40
+   if argv[:3]==["git","ls-remote","origin"]:return "b"*40+"\trefs/heads/feat/uppulse-missao10-supercatalogo"
+   if argv[:3]==["git","status","--porcelain=v1"]:
+    return chr(10).join([" M client/src/App.tsx","?? .env.local","?? scripts/local_patch.ts"])
+   raise RuntimeError("UNKNOWN_COMMAND")
+  with patch.object(bridge,"cmd",side_effect=cmd):
+   result=bridge.execute("AUDITAR_WORKTREE",{})
+   self.assertIn("changed_tracked=1",result)
+   self.assertIn("untracked=2",result)
+   self.assertIn("client/src/App.tsx",result)
+   self.assertIn("scripts/local_patch.ts",result)
+   self.assertNotIn(".env.local",result)
+   self.assertIn("<sensitive-name-hidden>",result)
+   self.assertTrue(all(argv[0]=="git" for argv in calls))
+   self.assertFalse(any("checkout" in argv or "reset" in argv or "clean" in argv for argv in calls))
+ def test_unified_homolog_uses_verified_clone_before_preview_snapshot(self):
+  sha="c"*40
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17","127.0.0.1","5435",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):
+    bridge.serve(sha,5015,"basic",bridge.HOMOLOG_BRANCH)
+   snapshot.assert_not_called()
+ def test_unified_homolog_name_audit_runs_only_pinned_read_only_branch(self):
+  sha="c"*40
+  body={"commit":sha,"branch":bridge.HOMOLOG_BRANCH}
+  self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps(body)),body)
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha,"branch":"main"}))
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha,"branch":bridge.PREVIEW_37_BRANCH}))
+ def test_name_audit_requires_exact_sha_and_no_user_commands(self):
+  sha="b"*40
+  self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha})),{"commit":sha})
+  for bad in (
+   "{}",'{"commit":"../workspaces"}',
+   json.dumps({"commit":sha,"sql":"DELETE FROM products"}),
+   json.dumps({"commit":sha,"branch":"main"}),
+   json.dumps({"commit":sha,"maxRows":999999}),
+  ):
+   with self.assertRaises(ValueError):bridge.parse("AUDITAR_NOMES",bad)
+ def test_name_audit_rejects_any_non_audited_database_before_snapshot(self):
+  old=("beupfree-catalog-pg17","127.0.0.1","5435","uppulse_catalog",
+       "postgres","secret",33520,102018)
+  with patch.object(bridge,"catalog_database",return_value=old), \
+       patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):
+    bridge.execute("AUDITAR_NOMES",{"commit":"b"*40})
+   snapshot.assert_not_called()
+ def test_name_audit_only_returns_aggregate_even_when_report_contains_raw_secret(self):
+  from types import SimpleNamespace
+  from pathlib import Path
+  sha="b"*40
+  answer={
+   "status":"AUDIT_COMPLETE","mode":"READ_ONLY_RAW_FEED_SHADOW",
+   "masterWrites":0,"offerWrites":0,"published":0,"sampleOnly":True,
+   "sampledMerchants":1,"inspected":2,"totalStatuses":{
+    "CANDIDATE":1,"PARTIAL":0,"REVIEW":0,"UNRECOGNIZED":1},
+   "merchants":[{
+    "merchant":"Loja Teste","scanned":2,"statuses":{
+     "CANDIDATE":1,"PARTIAL":0,"REVIEW":0,"UNRECOGNIZED":1},
+    "topUnreviewedTerms":[{"value":"kr7","count":1}],
+    "rawSecret":"SHOULD_NOT_APPEAR"
+   }],
+  }
+  def fake_run(argv,**kw):
+   self.assertEqual(argv,["node","--import","tsx","scripts/product-knowledge-db-shadow.ts"])
+   self.assertEqual(kw["env"]["UPPULSE_KNOWLEDGE_SHADOW_READ_ONLY"],"1")
+   self.assertNotIn("DATABASE_URL",kw["env"])
+   return SimpleNamespace(returncode=0,stdout=json.dumps(answer),stderr="")
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17-audit","127.0.0.1","5436",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot",return_value=Path("/tmp/testing-upulse")) as snapshot, \
+   patch.object(bridge,"validate",return_value="PASSED"), \
+   patch.object(bridge,"db_url",return_value="postgresql://secret"), \
+   patch.object(bridge.subprocess,"run",side_effect=fake_run), \
+   patch.object(bridge.shutil,"rmtree"):
+   message=bridge.execute("AUDITAR_NOMES",{"commit":sha})
+   snapshot.assert_called_once_with(sha,bridge.AUDIT_BRANCH)
+   self.assertIn("kr7",message)
+   self.assertNotIn("SHOULD_NOT_APPEAR",message)
+   self.assertNotIn("postgresql://secret",message)
 if __name__=="__main__":unittest.main()

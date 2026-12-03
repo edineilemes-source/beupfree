@@ -5,7 +5,10 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.3.7"
+VERSION="1.4.0"
+AUDIT_BRANCH="feat/uppulse-conhecimento-auditoria-feeds-reais-20261130"
+PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
+HOMOLOG_BRANCH="homolog/uppulse-consolidado-20261201"
 REPO="edineilemes-source/beupfree"
 BRANCH="feat/uppulse-missao10-supercatalogo"
 PORTS={5011,5012,5013,5014,5015}
@@ -28,7 +31,7 @@ def mark(n):
  state=seen();state.add(n)
  tmp=S/"done.tmp";tmp.write_text(json.dumps(sorted(state)));tmp.replace(S/"done.json")
 def parse(action,body):
- if action in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS"}:
+ if action in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","AUDITAR_WORKTREE"}:
   if body.strip() not in ("","{}"):raise ValueError("STATUS_DOES_NOT_TAKE_ARGUMENTS")
   return {}
  try:d=json.loads(body)
@@ -38,15 +41,24 @@ def parse(action,body):
   if any(not isinstance(d[key],str) or not re.fullmatch(r"\d{2,12}",d[key]) for key in ("merchant","feedId")):
    raise ValueError("INVALID_PARTNER_SOURCE")
   return d
- expected={"commit"} if action=="VALIDAR" else {"commit","port"} if action=="PREVIEW" else {"port"}
- optional={"profile"} if action in {"VALIDAR","PREVIEW"} else set()
+ expected={"commit"} if action in {"VALIDAR","AUDITAR_NOMES"} else {"commit","port"} if action=="PREVIEW" else {"port"}
+ optional={"profile","branch"} if action in {"PREVIEW","VALIDAR"} else {"branch"} if action=="AUDITAR_NOMES" else set()
  if not isinstance(d,dict) or not (expected<=set(d) and set(d)<=expected|optional):raise ValueError("BAD_PARAMETERS")
  if "profile" in d and (not isinstance(d["profile"],str) or d["profile"] not in PROFILES):raise ValueError("BAD_PROFILE")
+ if "branch" in d:
+  selected=d["branch"]
+  allowed=(
+   (action=="PREVIEW" and d.get("port")==5015 and selected in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}) or
+   (action=="VALIDAR" and selected==HOMOLOG_BRANCH) or
+   (action=="AUDITAR_NOMES" and selected==HOMOLOG_BRANCH)
+  )
+  if not allowed:raise ValueError("PREVIEW_BRANCH_OR_PORT_NOT_ALLOWED")
  if "commit" in d and (not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"])):raise ValueError("BAD_SHA")
  if "port" in d and (type(d["port"]) is not int or d["port"] not in PORTS):raise ValueError("BAD_PORT")
  return d
-def snapshot(sha):
- cmd(["git","fetch","--no-tags","origin",BRANCH])
+def snapshot(sha,branch=BRANCH):
+ if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
+ cmd(["git","fetch","--no-tags","origin",branch])
  remote=cmd(["git","rev-parse","FETCH_HEAD"])
  cmd(["git","merge-base","--is-ancestor",sha,remote])
  path=pathlib.Path(tempfile.mkdtemp(prefix="uppulse-bridge-",dir="/tmp"))
@@ -140,14 +152,23 @@ def catalog_database():
 def db_url():
  container,address,port,database,username,password,_,_=catalog_database()
  return "postgresql://"+quote(username,safe="")+":"+quote(password,safe="")+"@"+address+":"+port+"/"+database
-def serve(sha,port,profile="basic"):
+def serve(sha,port,profile="basic",branch=BRANCH):
+ if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:
+  if port!=5015:raise RuntimeError("PREVIEW_37_PORT_NOT_ALLOWED")
+  container,_,dbport,database,_,_,_,_=catalog_database()
+  if container!="beupfree-catalog-pg17-audit" or dbport!="5436" or database!="uppulse_catalog":
+   raise RuntimeError("PREVIEW_VERIFIED_CLONE_REQUIRED")
  prior=own(port)
  if prior:
   if prior["commit"]==sha:return "Preview already running on port "+str(port)
   raise RuntimeError("PORT_MANAGED_BY_DIFFERENT_COMMIT")
  if cmd(["ss","-ltnH","sport","=",":"+str(port)],check=False):raise RuntimeError("PORT_OCCUPIED_DO_NOT_KILL")
- path=snapshot(sha)
- validate(path,profile)
+ path=snapshot(sha,branch) if branch!=BRANCH else snapshot(sha)
+ try:
+  validate(path,profile)
+ except BaseException:
+  shutil.rmtree(path,ignore_errors=True)
+  raise
  env=dict(os.environ)
  url=db_url()
  env.update({"DATABASE_URL":url,"AWIN_CURATOR_DATABASE_URL":url,
@@ -158,6 +179,14 @@ def serve(sha,port,profile="basic"):
   "UPPULSE_CURATOR_TEST_NO_AUTH":"true",
   "UPPULSE_CURATOR_AUTO_PUBLISH":"true" if port==5013 else "false",
   "UPPULSE_PREVIEW_SOURCE_SHA":sha})
+ # The 37/21 proof is for consumer filters, never operational curation.
+ # Force every DB session to be read-only and disable admin-test bypass.
+ if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:
+  env["PGOPTIONS"]="-c default_transaction_read_only=on"
+  env["UPPULSE_CURATOR_TEST_NO_AUTH"]="false"
+  env["UPPULSE_CURATOR_AUTO_PUBLISH"]="false"
+  env["UPPULSE_PREVIEW_BRAND_POLICY_ONLY"]="true"
+  env["VITE_UPPULSE_37_PREVIEW"]="true"
  env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
  with (S/("preview-"+str(port)+".log")).open("a") as log:
   proc=subprocess.Popen(["npm","run","dev"],cwd=path,env=env,
@@ -186,6 +215,53 @@ def stop(port):
  (S/("preview-"+str(port)+".json")).unlink(missing_ok=True)
  return "Managed preview on "+str(port)+" stopped; no other processes touched"
 def execute(action,args):
+ if action=="AUDITAR_NOMES":
+  # Audit is strictly read-only, only on the previously verified clone at 5436.
+  container,_,port,database,_,_,_,_=catalog_database()
+  if container!="beupfree-catalog-pg17-audit" or port!="5436" or database!="uppulse_catalog":
+   raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
+  path=snapshot(args["commit"],args.get("branch",AUDIT_BRANCH))
+  try:
+   validate(path,"basic")
+   env=dict(os.environ)
+   env.update({
+    "AWIN_CATALOG_ADMIN_DATABASE_URL":db_url(),
+    "UPPULSE_KNOWLEDGE_SHADOW_READ_ONLY":"1",
+    "UPPULSE_DISABLE_EXTERNAL_JOBS":"true",
+    "RESEARCH_PAID_ENABLED":"false",
+    "RESEARCH_POSTGRES_HOMOLOGATED":"false",
+   })
+   for key in ("DATABASE_URL","OPENAI_API_KEY","TAVILY_API_KEY"):
+    env.pop(key,None)
+   task=subprocess.run(["node","--import","tsx","scripts/product-knowledge-db-shadow.ts"],
+    cwd=path,env=env,capture_output=True,text=True,timeout=360)
+   if task.returncode:
+    match=re.search(r"UPPULSE_NAME_SHADOW_BLOCKED:\s*([A-Z][A-Z0-9_]{3,80})",task.stderr)
+    raise RuntimeError(match.group(1) if match else "AUDIT_READ_ONLY_EXECUTION_FAILED")
+   try:result=json.loads(task.stdout)
+   except ValueError:raise RuntimeError("AUDIT_RESULT_NOT_JSON")
+   if result.get("status")!="AUDIT_COMPLETE" or result.get("mode")!="READ_ONLY_RAW_FEED_SHADOW" or (
+      result.get("masterWrites")!=0 or result.get("offerWrites")!=0 or result.get("published")!=0 or
+      result.get("sampleOnly") is not True):
+    raise RuntimeError("AUDIT_UNSAFE_RESULT")
+   summary={
+    "mode":"READ_ONLY_RAW_FEED_SHADOW",
+    "sampleOnly":True,"source":"stored-awin-raw",
+    "sampledMerchants":result["sampledMerchants"],
+    "scanned":result["inspected"],
+    "statuses":result["totalStatuses"],
+    "merchants":[{
+     "store":re.sub(r"[^a-zA-Z0-9 À-ÿ.-]","",str(m.get("merchant","")))[:45],
+     "scanned":m["scanned"],
+     "statuses":m["statuses"],
+     "candidateTerms":[t["value"] for t in m.get("topUnreviewedTerms",[])[:5]
+       if re.fullmatch(r"[a-z][a-z0-9-]{2,27}",str(t.get("value","")))]
+    }for m in result["merchants"][:12]],
+    "masterWrites":0,"offerWrites":0,"published":0,
+    "commit":args["commit"]
+   }
+   return "UpPulse name audit: "+json.dumps(summary,ensure_ascii=False)[:2600]
+  finally:shutil.rmtree(path,ignore_errors=True)
  if action=="INTEGRAR_AWIN":
   # The owner-authorized issue supplies only numeric AWIN IDs. No shell strings,
   # custom Docker targets, paths, credentials, or SQL are accepted.
@@ -261,6 +337,33 @@ def execute(action,args):
    except Exception:
     checks.append(name+"=UNAVAILABLE")
   return "Bridge v"+VERSION+" diagnostics (read-only): "+"; ".join(checks)
+ if action=="AUDITAR_WORKTREE":
+  # Read-only inventory. Never return source lines, environment values,
+  # configuration contents, credentials, or raw file bytes.
+  local=cmd(["git","rev-parse","HEAD"])
+  remote=cmd(["git","ls-remote","origin","refs/heads/"+BRANCH]).split()[0]
+  raw=cmd(["git","status","--porcelain=v1","--untracked-files=all"],timeout=35)
+  lines=raw.splitlines() if raw else []
+  tracked=0;untracked=0;display=[]
+  for line in lines:
+   if len(line)<4:continue
+   tracked+=0 if line.startswith("?? ") else 1
+   untracked+=1 if line.startswith("?? ") else 0
+   path=line[3:]
+   # File names alone may be sensitive. Exclude conventional credentials.
+   if (any(part.startswith(".env") for part in path.lower().split("/")) or
+       re.search(r"(?i)(secret|credential|token|password|private|\.pem$|\.p12$|\.pfx$)",path)):
+    path="<sensitive-name-hidden>"
+   else:
+    path=re.sub(r"[^a-zA-Z0-9/_.@ -]","_",path)[:120]
+   if len(display)<45:display.append((line[:2] if line[:2].strip() else " M")+" "+path)
+  return ("LOCAL_CHECKOUT_READ_ONLY; local_sha="+local[:12]+
+   "; operational_remote_sha="+remote[:12]+
+   "; same_sha="+str(local==remote)+
+   "; changed_tracked="+str(tracked)+"; untracked="+str(untracked)+
+   "; paths="+json.dumps(display,ensure_ascii=False)[:1900]+
+   "; clipped="+str(len(lines)>45)+
+   "; no files or database were altered")
  if action=="STATUS":
   local=cmd(["git","rev-parse","HEAD"])
   remote=cmd(["git","ls-remote","origin","refs/heads/"+BRANCH]).split()[0]
@@ -273,10 +376,11 @@ def execute(action,args):
    "; managed preview ports: "+str(managed)+
    ". Agent validates immutable GitHub commits in isolated snapshots; does not modify local checkout.")
  if action=="VALIDAR":
-  path=snapshot(args["commit"])
+  path=snapshot(args["commit"],args.get("branch",BRANCH))
   try:return validate(path,args.get("profile","basic"))+"; snapshot "+args["commit"][:12]
   finally:shutil.rmtree(path,ignore_errors=True)
- if action=="PREVIEW":return serve(args["commit"],args["port"],args.get("profile","basic"))
+ if action=="PREVIEW":
+  return serve(args["commit"],args["port"],args.get("profile","basic"),args.get("branch",BRANCH))
  if action=="PARAR PREVIEW":return stop(args["port"])
  raise RuntimeError("UNKNOWN_ACTION")
 def cycle():
@@ -287,7 +391,7 @@ def cycle():
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE"}:continue
   mark(n)
   try:
    args=parse(action,item.get("body") or "")

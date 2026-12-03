@@ -11,7 +11,8 @@ import {readFileSync,statSync} from "node:fs";
 import {join} from "node:path";
 import {parseAwinCsv} from "../integrations/awin/csv";
 import {normalizeAwinItem,isInvalidAwinItem} from "../integrations/awin/normalize";
-import {assessAwinCatalogCandidate} from "../integrations/awin/catalogCandidate";
+import {COMPILER_V3_VERSION} from "../../shared/product-knowledge/compilerV3";
+import {assessAwinCompilerV3,createV3FeedKnowledge,V3_REPORT_SUFFIX} from "../integrations/awin/compilerV3Admission";
 import {masterPipelineCoverage} from "./masterPipeline";
 import {VERSIONS} from "../productIdentity/contracts";
 import {masterParserPreview} from "./masterParserPreview";
@@ -77,6 +78,7 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
   const masterReviews:Array<{row:number;reason:string;name:string;productKey:string}>=[];
   const masterSummary={inspected:0,unresolved:0,stageCandidates:0,byReason:{} as Record<string,number>,parserVersion:VERSIONS.parser};
   const PAGE_SIZE=300;
+  const knowledge=createV3FeedKnowledge();
   const hash=createHash("sha256").update(data).digest("hex");
   const stats={rows:0,normalized:0,invalid:0,merchantMismatch:0,feedMismatch:0,
    priceStates:{} as Record<string,number>,taxonomy:{} as Record<string,number>,
@@ -94,13 +96,14 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
     const item=normalizeAwinItem(row,{feedId});
     if(isInvalidAwinItem(item)){stats.invalid++;for(const reason of item.reasons){bucket(stats.reasons,"RAW_"+reason);issue("RAW_"+reason)}recordIssues();continue}
     stats.normalized++;
-    const result=assessAwinCatalogCandidate(item);
+    const result=assessAwinCompilerV3(item);
+    knowledge.add(result,item);
     // Existing original Product Master parser runs for every normalized feed row.
     // Ambiguity is recorded separately; matching is done by the historical sidecar,
     // never guessed from this first-stage feed inspection.
     const automatic=decideAutomaticCuration(item);
     masterSummary.inspected++;
-    if(automatic.action==="STAGE")masterSummary.stageCandidates++;
+    if(result.eligibility.status==="IN_SCOPE_CONFIRMED")masterSummary.stageCandidates++;
     if(automatic.master.ambiguities.length){
      masterSummary.unresolved++;
      for(const reason of automatic.master.ambiguities)bucket(masterSummary.byReason,reason);
@@ -138,12 +141,18 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
    try{await writeFile(reportFile+".master-v15.json",
     JSON.stringify({merchant,feedId,sha256:hash,masterReviews,masterSummary}),
     {mode:0o600,flag:"wx"})}catch(e:any){if(e?.code!=="EEXIST")throw e}
+   const v3Knowledge=knowledge.report();
+   if(v3Knowledge.inspected!==stats.normalized||v3Knowledge.eligible+v3Knowledge.excluded+v3Knowledge.review!==stats.normalized)throw Error("V3_FEED_COUNT_MISMATCH");
+   // Keep private immutable versioned knowledge and audit outside the checkout.
+   try{await writeFile(reportFile+V3_REPORT_SUFFIX,JSON.stringify({merchant,feedId,sha256:hash,issues,v3Knowledge}),{mode:0o600,flag:"wx"})}catch(e:any){if(e?.code!=="EEXIST")throw e}
+   const {researchQueue,documentedModels,...v3Summary}=v3Knowledge;
    const accepted=stats.eligibility.IN_SCOPE_CONFIRMED??0;
    const imported=0;
    // Import is a separate explicit action from upload; the audit is retained for review.
    return res.status(201).json({status:"RECEIVED_AND_AUDITED",merchant,feedId,
     storedName:filename,sha256:hash,stats,issues:issues.slice(0,PAGE_SIZE),issuesTotal:issues.length,issuesPageSize:PAGE_SIZE,
     masterSummary,masterReviews:masterReviews.slice(0,PAGE_SIZE),masterReviewsTotal:masterReviews.length,
+    v3Summary:{...v3Summary,researchTotal:researchQueue.length,documentedModelTotal:documentedModels.length},v3ResearchPreview:researchQueue.slice(0,30),
     accepted,discarded:stats.eligibility.OUT_OF_SCOPE_CONFIRMED??0,
     review:stats.eligibility.REVIEW_REQUIRED??0,imported,published:0,
     canProcess:Boolean(process.env.DATABASE_URL),nextAction:"PROCESS_ACCEPTED"});
@@ -159,10 +168,22 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
   const root=process.env.UPPULSE_FEED_INBOX_DIR||join(homedir(),".local","share","uppulse","awin-inbox");
   const name=merchant+"-"+feedId+"-"+hash.slice(0,16)+".csv.gz.report.json";
   try{
-   const report=JSON.parse(await readFile(join(root,name),"utf8"));
+   const report=JSON.parse(await readFile(join(root,name+V3_REPORT_SUFFIX),"utf8").catch((e:any)=>{if(e?.code!=="ENOENT")throw e;return readFile(join(root,name),"utf8")}));
    if(report.sha256!==hash||report.merchant!==merchant||report.feedId!==feedId||!Array.isArray(report.issues))return res.status(409).json({code:"REPORT_IDENTITY_MISMATCH"});
    return res.json({page,pageSize,total:report.issues.length,issues:report.issues.slice((page-1)*pageSize,page*pageSize)});
   }catch{return res.status(404).json({code:"AUDIT_REPORT_NOT_FOUND"})}
+ });
+ router.get("/report/:merchant/:feedId/:hash/compiler-v3",authorize,async(req,res)=>{
+  const {merchant,feedId,hash}=req.params;
+  if(!/^[0-9]{2,12}$/.test(merchant)||!/^[0-9]{2,12}$/.test(feedId)||!/^[a-f0-9]{64}$/.test(hash))return res.status(400).json({code:"REPORT_ARGUMENTS_INVALID"});
+  const root=process.env.UPPULSE_FEED_INBOX_DIR||join(homedir(),".local","share","uppulse","awin-inbox");
+  const name=merchant+"-"+feedId+"-"+hash.slice(0,16)+".csv.gz.report.json"+V3_REPORT_SUFFIX;
+  try{
+   const report=JSON.parse(await readFile(join(root,name),"utf8"));
+   if(report.sha256!==hash||report.merchant!==merchant||report.feedId!==feedId||report.v3Knowledge?.compilerVersion!==COMPILER_V3_VERSION)return res.status(409).json({code:"REPORT_IDENTITY_MISMATCH"});
+   res.setHeader("Cache-Control","no-store");
+   return res.json(report.v3Knowledge);
+  }catch{return res.status(404).json({code:"V3_KNOWLEDGE_REPORT_NOT_FOUND"})}
  });
  router.get("/master-across-stores",authorize,async(req,res)=>{
   const limit=Number(req.query.limit??8);
@@ -355,7 +376,7 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
      if(row.raw.merchant_id!==merchant||(row.raw.data_feed_id&&row.raw.data_feed_id!==feedId))throw Error("SOURCE_CHANGED");
      const normalized=normalizeAwinItem(row,{feedId});
      if(isInvalidAwinItem(normalized)){invalid++;continue}
-     const assessment=assessAwinCatalogCandidate(normalized);
+     const assessment=assessAwinCompilerV3(normalized);
      if(assessment.eligibility.status==="IN_SCOPE_CONFIRMED"){accepted++;yield normalized;}
      else if(assessment.eligibility.status==="OUT_OF_SCOPE_CONFIRMED")discarded++;
      else review++;
