@@ -42,3 +42,10 @@ test("stock quantity is not a size and numeric model generation is not arbitrari
  const r=assessAwinCompilerV3(item({product_name:"Tênis Asics Gel Cumulus 28 Corrida","Fashion:size":"","size_stock_amount":"28"}));
  assert.equal(r.variantEvidence.sizeFromFeed,null);assert.equal(r.modelIdentity?.generation,"28");
 });
+
+test("structured AWIN color cannot remove the Carbon model token",()=>{
+ const r=assessAwinCompilerV3(item({brand_name:"Fila",product_name:"Tênis Fila Racer Carbon 3 Masculino",colour:"Carbon",product_type:"Calçados - Corrida"}));
+ assert.equal(r.modelIdentity?.canonicalName,"Fila Racer Carbon 3");
+ assert.equal(r.variantEvidence.colourFromFeed,"Carbon");
+ assert.equal(r.masterMergeAllowed,false);
+});

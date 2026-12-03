@@ -108,3 +108,12 @@ test("manufacturer evidence corrects real commercial audit classification withou
  assert.equal(evaluateV3({...base,brand:"Converse",name:"Tênis Chuck Taylor Converse All Star - CT1992 VERDE 34"}).decision,"REVIEW");
  assert.notEqual(discoverV3({...base,brand:"Olympikus",name:"Tênis Olympikus Corre Supra 2"}).proposal,discoverV3({...base,brand:"Olympikus",name:"Tênis Olympikus Corre Supra"}).proposal);
 });
+
+test("V3.5 real audit regression: structured colour is not a global model stopword",()=>{
+ const fila={...base,brand:"Fila",name:"Tênis Fila Racer Carbon 3 Masculino Incolor",colors:["Carbon"]};
+ assert.equal(discoverV3(fila).proposal,"Fila Racer Carbon 3");
+ assert.equal(discoverV3({...fila,name:"Tênis Fila Racer Carbon 3 Tri Masculino",colors:["Carbon"]}).proposal,"Fila Racer Carbon 3 Tri");
+ assert.equal(discoverV3({...fila,name:"Tênis Fila Racer Carbon 3 Masculino Carbon 40",sizes:["40"]}).proposal,"Fila Racer Carbon 3");
+ assert.equal(discoverV3({...base,brand:"Nike",name:"Tênis Nike Revolution 8 Cinza Chumbo",colors:["Cinza Chumbo"]}).proposal,"Nike Revolution 8");
+ assert.equal(discoverV3({...base,brand:"Nike",name:"Tênis Nike Revolution 8 Chumbo 40",colors:["Chumbo"],sizes:["40"]}).proposal,"Nike Revolution 8");
+});

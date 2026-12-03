@@ -4,7 +4,7 @@ import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
 import {findReviewedModelV3,findReviewedCasualV3} from "./reviewedModelsV3";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.5-20261203";
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.6-20261203";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
@@ -38,17 +38,32 @@ function extractModelV3(input:V3Input,brand:string):string|null{
  const alias=fold(input.brand??brand).split(" ").filter(Boolean);
  for(let i=0;alias.length&&i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);i--;}
  const sizes=new Set((input.sizes??[]).map(x=>String(Number(x))));
- const colors=new Set((input.colors??[]).flatMap(x=>fold(x).split(" ")));
+ // Structured colour values are merchant metadata, not a global stopword list.
+ // "Carbon" may be a colour field AND a meaningful model token (Racer Carbon 3).
+ const colorPhrases=(input.colors??[]).map(x=>fold(x).split(" ").filter(t=>t&&!stop.has(t))).filter(x=>x.length>0).sort((a,b)=>b.length-a.length);
+ const isKnown=()=>Boolean(findReviewedModelV3(brand,words.join(" "))||findReviewedCasualV3(brand,words.join(" ")));
+ const stripTrailingColor=()=>{
+  if(isKnown())return;
+  for(const phrase of colorPhrases){
+   if(fold(words.join(" ")).endsWith(" "+phrase.join(" "))){
+    for(let n=1;n<words.length;n++){
+     if(fold(words.slice(-n).join(" "))===phrase.join(" ")){words.splice(-n);return;}
+    }
+   }
+  }
+ };
  
  words=words.filter((w,i,a)=>!(/^\d{2}$/.test(w)&&["tamanho","tam","numero"].includes(a[i-1]??"")));
- words=words.filter(w=>!stop.has(w)&&!colors.has(w)&&w!=="off-white"&&!(w.includes("-")&&w.split("-").every(t=>stop.has(t)||colors.has(t))));
+ words=words.filter(w=>!stop.has(w)&&w!=="off-white"&&!(w.includes("-")&&w.split("-").every(t=>stop.has(t))));
+ stripTrailingColor();
  if(brand==="Adidas")words=words.map(w=>w.replace(/^(sl|rc)(\d+)$/,"$1 $2")).flatMap(w=>w.split(" "));
  // A bare final size is removable only with structured corroboration or the
  // observed manufacturer title format. Keep a lone model number (e.g. 530).
  const last=words.at(-1)??"";
  if(words.length>1&&/^(?:1[6-9]|[2-4]\d)$/.test(last)&&
-   (sizes.has(last)||brand==="Olympikus"&&/^Olympikus(?: BR)?$/i.test(input.merchant))&&
+   (sizes.has(last)||brand==="Olympikus"&&/^Olympikus(?: BR)?$/i.test(input.merchant))&&!isKnown()&&
    !(brand==="Asics"&&/^(?:gel[- ]?(?:nimbus|cumulus|kayano)|gel (?:nimbus|cumulus|kayano))$/.test(words.slice(0,-1).join(" "))))words.pop();
+ stripTrailingColor();
  // Do not silently delete alphanumeric model tokens: 1080V13 is not a SKU.
  words=words.map(w=>w.replace(/^(\d{3,4})v(\d+)$/,"$1 v$2")).flatMap(w=>w.split(" "));
  if(brand==="Asics")words=words.flatMap(w=>w.startsWith("gel-")?w.split("-"):[w]);
