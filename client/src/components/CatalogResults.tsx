@@ -11,16 +11,19 @@ interface Props {
   emptyState: CatalogEmptyState;
   demonstrative: boolean;
   resultsRef?: Ref<HTMLDivElement>;
+  onRetry?: () => void;
+  onResetSearch?: () => void;
   children: ReactNode;
 }
 
-export default function CatalogResults({ sidebar, isLoading, isError, errorMessage, emptyState, demonstrative, resultsRef, children }: Props) {
+export default function CatalogResults({ sidebar, isLoading, isError, errorMessage, emptyState, demonstrative, resultsRef, onRetry, onResetSearch, children }: Props) {
   return (
     <div className="flex w-full flex-col gap-5 px-4 pb-8 md:flex-row">
       {sidebar}
       <div ref={resultsRef} className="min-w-0 flex-1">
         {isLoading ? (
-          <div className="flex items-center justify-center py-16">
+          <div className="flex items-center justify-center gap-3 py-16" role="status" aria-live="polite">
+            <span className="text-sm text-muted-foreground">Carregando produtos…</span>
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         ) : isError ? (
@@ -28,6 +31,7 @@ export default function CatalogResults({ sidebar, isLoading, isError, errorMessa
             <Package className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
             <h2 className="mb-2 text-lg font-medium">Não foi possível carregar o catálogo</h2>
             <p className="text-muted-foreground">{errorMessage ?? "Tente novamente em instantes."}</p>
+            {onRetry && <button type="button" onClick={onRetry} className="mx-auto mt-4 min-h-11 rounded-md bg-primary px-5 py-2 font-semibold text-primary-foreground" data-testid="button-catalog-retry">Tentar novamente</button>}
           </Card>
         ) : emptyState ? (
           <Card className="p-8 text-center">
@@ -40,6 +44,7 @@ export default function CatalogResults({ sidebar, isLoading, isError, errorMessa
                 : demonstrative ? "O snapshot demonstrativo ainda não possui produtos publicados."
                   : "Nosso catálogo está sendo atualizado. Volte em breve para conferir as melhores ofertas!"}
             </p>
+            {emptyState === "filtered" && onResetSearch && <button type="button" onClick={onResetSearch} className="mx-auto mt-4 min-h-11 rounded-md bg-primary px-5 py-2 font-semibold text-primary-foreground" data-testid="button-catalog-reset-search">Limpar busca e filtros</button>}
           </Card>
         ) : children}
       </div>
