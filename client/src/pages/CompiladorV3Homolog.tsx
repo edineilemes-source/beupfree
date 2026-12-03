@@ -1,6 +1,10 @@
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {evaluateV3IndependentLabels,type V3Prediction} from "@shared/product-knowledge/compilerV3Validation";
 import {Link} from "wouter";
+type AuditJob={id:string;status:"running"|"completed"|"failed";progress:{phase:string;processed:number;total:number|null};error:string|null};
+const auditEndpoint="/api/homolog/compiler-v3";
+const phases:Record<string,string>={starting:"Preparando auditoria",projection:"Projeção comercial",outside:"Cadastro fora da projeção",raw:"Feeds AWIN e simulação comercial",finalizing:"Consolidando relatório"};
+const delay=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 type Group={name:string;count:number};
 type CommercialAudit={version:string;summary:{inspected:number;invalid:number;normalized:number;eligible:number;excluded:number;review:number;regularEligible:number;documentedEligible:number};byMerchant:{merchant:string;inspected:number;invalid:number;eligible:number;excluded:number;review:number}[];validation:{method:string;sampleSize:number;blindReview:unknown[];predictions:V3Prediction[];precisionMeasured:boolean};writes:number};
 type Report={commercialAudit?:CommercialAudit;mode:string;version:string;projectionComplete:boolean;outsideProjectionProducts:number;outsideProjectionInspected:boolean;rawComplete?:boolean;rawByMerchant?:{merchant:string;inspected:number;eligible:number;excluded:number;review:number;reviewed:number}[];rawModelCandidates?:{name:string;records:number;merchants:string[];reviewedRecords:number}[];rawReviewCandidates?:{name:string;brand:string;records:number;merchants:string[];reasons:string[]}[];reviewedCasualModels?:{brand:string;aliases:readonly string[];source:string}[];rawSummary?:{inspected:number;eligible:number;excluded:number;review:number;proposals:number;reviewed:number};outsideSummary?:{inspected:number;eligible:number;excluded:number;review:number;proposals:number;reviewed:number};reviewedModelCount?:number;reviewedModels?:{canonicalName:string;sports:string[];source:string}[];summary:{inspected:number;eligible:number;excluded:number;review:number;v1:number;v2:number;v3:number;reviewed?:number};reasons:Group[];brands:Group[];sports:Group[];merchants:Group[];candidates:{name:string;brand:string;records:number;merchants:string[];sports:string[];approval:string}[];masterWrites:number;offerWrites:number;merged:number;published:number};
@@ -9,12 +13,63 @@ export default function CompiladorV3Homolog(){
  const [evaluation,setEvaluation]=useState<ReturnType<typeof evaluateV3IndependentLabels>|null>(null),[reviewError,setReviewError]=useState("");
  async function importReview(file:File){if(!report?.commercialAudit)return;setEvaluation(null);setReviewError("");try{if(file.size>2*1024*1024)throw Error("Arquivo de revisão maior que 2 MB.");setEvaluation(evaluateV3IndependentLabels(report.commercialAudit.validation.predictions,JSON.parse(await file.text())));}catch(e){setReviewError(e instanceof Error?e.message:"Falha na revisão");}}
  const pct=(n:number|null)=>n===null?"Não medido":(n*100).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
- async function audit(){
-  setBusy(true);setError("");setReport(null);setEvaluation(null);setReviewError("");
-  try{const r=await fetch("/api/homolog/compiler-v3",{cache:"no-store"});if(!r.ok)throw Error("Auditoria indisponível: HTTP "+r.status);
-   const j:Report=await r.json();if(j.mode!=="READ_ONLY_V3_PROJECTION"||!j.projectionComplete||j.masterWrites!==0||j.offerWrites!==0||j.merged!==0||j.published!==0)throw Error("Contrato de segurança inválido");setReport(j);
-  }catch(e){setError(e instanceof Error?e.message:"Falha");}finally{setBusy(false);}
+ const [job,setJob]=useState<AuditJob|null>(null),[connection,setConnection]=useState("");
+ const active=useRef<AbortController|null>(null);
+ async function audit(start=true){
+  if(active.current)return;
+  const controller=new AbortController();active.current=controller;
+  const {signal}=controller;
+  setBusy(true);setError("");setConnection("");
+  if(start){setReport(null);setEvaluation(null);setReviewError("");setJob(null);}
+  async function request(path:string,method="GET"){
+   const r=await fetch(auditEndpoint+path,{method,cache:"no-store",signal});
+   if(!r.ok){
+    const err=Object.assign(new Error("Auditoria indisponível: HTTP "+r.status),{retryable:[502,503,504].includes(r.status)});
+    throw err;
+   }
+   return r;
+  }
+  async function status(){
+   // Transient forwarding errors do not create another job or discard the result.
+   for(let i=0;;i++){
+    try{const r=await request("");const j=await r.json() as {job:AuditJob|null};if(!signal.aborted)setConnection("");return j.job;}
+    catch(e){if(signal.aborted||i>=9||(e instanceof Error&&"retryable" in e&&!e.retryable))throw e;
+     setConnection("Conexão temporariamente indisponível. Reconectando à auditoria…");await delay(2000);}
+   }
+  }
+  try{
+   let current:AuditJob|null;
+   if(start){
+    // An ambiguous POST response may mean the server already started the job.
+    // Recover status, rather than automatically issuing another POST.
+    try{const r=await request("","POST");current=(await r.json() as {job:AuditJob}).job;}
+    catch(e){if(signal.aborted)throw e;current=await status();if(!current)throw e;}
+   }else current=await status();
+   if(!current)return;
+   const id=current.id;
+   for(;;){
+    if(signal.aborted)return;
+    if(current.id!==id)throw Error("A auditoria foi substituída. Atualize a página para recuperar a execução atual.");
+    setJob(current);
+    if(current.status==="failed")throw Error("Falha da auditoria: "+(current.error??"V3_AUDIT_UNAVAILABLE"));
+    if(current.status==="completed"){
+     let j:Report|undefined;
+     for(let i=0;;i++){
+      try{const r=await request("/result/"+encodeURIComponent(id));if(r.status===202)throw Error("Relatório ainda em preparação");j=await r.json() as Report;break;}
+      catch(e){if(signal.aborted||i>=9||(e instanceof Error&&"retryable" in e&&!e.retryable))throw e;
+       setConnection("Recuperando relatório concluído…");await delay(2000);}
+     }
+     if(j.mode!=="READ_ONLY_V3_PROJECTION"||!j.projectionComplete||!j.rawComplete||j.masterWrites!==0||j.offerWrites!==0||j.merged!==0||j.published!==0)throw Error("Contrato de segurança inválido");
+     if(!signal.aborted){setReport(j);setConnection("");}return;
+    }
+    await delay(1800);
+    const next=await status();if(!next)throw Error("A execução não está mais disponível. O servidor pode ter reiniciado; inicie uma nova auditoria.");
+    current=next;
+   }
+  }catch(e){if(!signal.aborted)setError(e instanceof Error?e.message:"Falha");}
+  finally{if(active.current===controller){active.current=null;if(!signal.aborted)setBusy(false);}}
  }
+ useEffect(()=>{void audit(false);return()=>{active.current?.abort();active.current=null;};},[]);
  function downloadReview(){if(!report?.commercialAudit)return;const url=URL.createObjectURL(new Blob([JSON.stringify({version:report.commercialAudit.version,method:report.commercialAudit.validation.method,cases:report.commercialAudit.validation.blindReview},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="uppulse-v3-amostra-independente.json";a.click();URL.revokeObjectURL(url);}
  function download(){if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify({...report,independentEvaluation:evaluation},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="uppulse-compilador-v3-homologacao.json";a.click();URL.revokeObjectURL(url);}
  return <main className="min-h-screen bg-slate-50 p-6 text-slate-900"><div className="mx-auto max-w-7xl space-y-5">
@@ -23,6 +78,8 @@ export default function CompiladorV3Homolog(){
  <p>37 marcas · 21 esportes · somente calçados esportivos. Auditoria da projeção, do cadastro fora dela e dos feeds AWIN armazenados, sem gravar no banco. Nomes descobertos são hipóteses, não identidades aprovadas.</p>
  <button disabled={busy} onClick={()=>void audit()} className="rounded bg-emerald-800 px-4 py-3 text-white disabled:opacity-50">{busy?"Auditando catálogo…":"Auditar todo o cadastro"}</button>
  <button disabled={!report} onClick={download} className="ml-3 rounded border px-4 py-3 disabled:opacity-50">Baixar relatório</button>
+ {job&&<section className="my-3 rounded border bg-white p-4" role="status" aria-live="polite"><p className="font-semibold">{job.status==="completed"?"Auditoria concluída":job.status==="failed"?"Auditoria interrompida":phases[job.progress.phase]??"Processando"}</p><p>{job.progress.processed.toLocaleString("pt-BR")}{job.progress.total!==null?" / "+job.progress.total.toLocaleString("pt-BR"):""} registros nesta etapa</p>{job.progress.total!==null&&job.progress.total>0&&<progress className="mt-2 h-3 w-full" max={job.progress.total} value={job.progress.processed}/>}<p className="text-sm text-slate-600">O resultado fica disponível por 30 minutos após a conclusão enquanto o servidor permanecer ativo.</p></section>}
+ {connection&&<p role="status" className="text-amber-800">{connection}</p>}
  {error&&<p role="alert" className="text-red-700">{error}</p>}
  {report&&<><div className="grid grid-cols-2 gap-3 md:grid-cols-4">{Object.entries(report.summary).map(([k,v])=><div key={k} className="rounded bg-white p-4"><strong className="text-2xl">{v}</strong><p>{({inspected:"Registros analisados",eligible:"Esportivos elegíveis",excluded:"Excluídos do aprendizado",review:"Revisão",v1:"Rótulos V1",v2:"Propostas V2",v3:"Propostas V3",reviewed:"Com evidência do fabricante"} as Record<string,string>)[k]}</p></div>)}</div>
  <p className="rounded border p-3">Produtos fora da projeção: {report.outsideProjectionProducts}. {report.outsideProjectionInspected?"Auditoria separada pelos campos do cadastro, não pelo feed bruto.":"Ainda não interpretados."} Precisão global não medida.</p>

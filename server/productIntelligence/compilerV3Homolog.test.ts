@@ -18,3 +18,34 @@ test("commercial replay uses actual feed admission, no writes and independent la
  assert.equal(r.validation.blindReview[0].expectedDecision,null);assert.equal("prediction" in r.validation.blindReview[0],false);
  assert.equal(r.validation.predictions.length,r.validation.blindReview.length);assert.equal(r.writes,0);
 });
+
+import {createV3AuditJobs} from "./compilerV3AuditJob";
+import {setImmediate as nextTick} from "node:timers/promises";
+test("long audit acknowledges immediately, deduplicates, reports progress and retains result",async()=>{
+ let resolve!: (value:{ok:boolean})=>void;
+ let runs=0,clock=0;
+ const jobs=createV3AuditJobs(async progress=>{
+  runs++;
+  progress({phase:"raw",processed:500,total:1000});
+  return await new Promise<{ok:boolean}>(r=>{resolve=r;});
+ },()=>clock);
+ assert.equal(jobs.status(),null);
+ const start=jobs.start();
+ assert.equal(start.status,"running");assert.equal(runs,0);
+ assert.equal(jobs.start().id,start.id);
+ await nextTick();
+ assert.equal(runs,1);assert.equal(jobs.status()?.progress.processed,500);
+ assert.equal(jobs.result(start.id).status,"running");
+ resolve({ok:true});await nextTick();
+ assert.equal(jobs.status()?.status,"completed");
+ assert.deepEqual(jobs.result(start.id),{status:"completed",result:{ok:true}});
+ assert.equal(jobs.result("other").status,"missing");
+ clock=30*60*1000;assert.equal(jobs.status(),null);
+});
+test("failed job is visible without leaking SQL or secrets and can be retried",async()=>{
+ const jobs=createV3AuditJobs(async()=>{throw Error("postgres://private:secret@host/db");});
+ const first=jobs.start();await nextTick();
+ assert.equal(jobs.status()?.status,"failed");assert.equal(jobs.status()?.error,"V3_AUDIT_UNAVAILABLE");
+ assert.equal(jobs.result(first.id).status,"failed");assert.notEqual(jobs.start().id,first.id);
+ await nextTick();
+});
