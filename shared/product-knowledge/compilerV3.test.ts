@@ -78,3 +78,13 @@ test("manufacturer negative evidence and ambiguous retro family",()=>{
 test("singular apparel forms in real export",()=>{
  for(const name of ["Calção Umbro Striker Premium Branco","Moletom Adidas Jamaica DNA Preto","Polo Fila Player F-BOX II Branca","Body São Paulo Shield Manga Longa","Macacão Palmeiras Curto Branco","Top Everlast Ever Cross Feminino Rosa e Preto"])assert.equal(evaluateV3({...base,name,brand:null}).decision,"EXCLUDED",name);
 });
+
+import {evaluateV3IndependentLabels} from "./compilerV3Validation";
+test("independent labels: no self-certification, exact denominators, rejects mismatched IDs",()=>{
+ const predictions=[{id:"a",decision:"ELIGIBLE",name:"Asics Novablast 5",sports:["Corrida e Caminhada"],kind:"TITLE_HYPOTHESIS"},{id:"b",decision:"ELIGIBLE",name:"Adidas VL Court",sports:["Skate"],kind:"TITLE_HYPOTHESIS"},{id:"c",decision:"REVIEW",name:null,sports:[],kind:"NONE"}];
+ const source="https://example.com/independent-reference";
+ const empty=evaluateV3IndependentLabels(predictions,{cases:[]});assert.equal(empty.admissionPrecision,null);assert.equal(empty.unlabeled,3);
+ const r=evaluateV3IndependentLabels(predictions,{cases:[{id:"a",expectedDecision:"ELIGIBLE",expectedModel:"Asics Novablast 5",expectedSports:["Corrida e Caminhada"],evidenceUrl:source},{id:"b",expectedDecision:"EXCLUDED",evidenceUrl:source},{id:"c",expectedDecision:"ELIGIBLE",evidenceUrl:source}]});
+ assert.equal(r.admissionPrecision,0.5);assert.equal(r.admissionRecall,0.5);assert.equal(r.modelPrecision,1);assert.equal(r.modelChecked,1);assert.equal(r.abstained,1);assert.equal(r.populationEstimate,false);
+ assert.throws(()=>evaluateV3IndependentLabels(predictions,{cases:[{id:"other"}]}));assert.throws(()=>evaluateV3IndependentLabels(predictions,{cases:[{id:"a",expectedDecision:"ELIGIBLE"}]}));
+});
