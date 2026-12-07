@@ -1,10 +1,10 @@
-import {Readable,Transform} from "node:stream";
+import {Readable,Transform,PassThrough} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {createReadStream,createWriteStream} from "node:fs";
-import {mkdir,readFile,rename,rm,stat,writeFile} from "node:fs/promises";
+import {mkdir,open,readFile,rename,rm,stat,writeFile} from "node:fs/promises";
 import {createHash,randomUUID} from "node:crypto";
 import {join} from "node:path";
-import {createGunzip} from "node:zlib";
+import {createGunzip,createGzip} from "node:zlib";
 import {parseCsvRows,parseAwinCsv} from "./csv";
 import {normalizeAwinItem,isInvalidAwinItem} from "./normalize";
 import {assessAwinCompilerV3,V3_ADMISSION_VERSION} from "./compilerV3Admission";
@@ -57,16 +57,23 @@ async function getStream(fetcher:Fetcher,url:string,timeout:number){
 }
 async function atomicJson(path:string,value:unknown){
  const tmp=path+"."+randomUUID()+".tmp";
- try{await writeFile(tmp,JSON.stringify(value,null,2),{mode:0o600,flag:"wx"});await rename(tmp,path);}finally{await rm(tmp,{force:true});}
+ try{await writeFile(tmp,JSON.stringify(value,null,2),{mode:0o600,flag:"wx"});await rename(tmp,path);}finally{await rm(tmp,{force:true});await rm(packed,{force:true});}
 }
 async function loadManifest(path:string):Promise<Manifest>{
  try{const m=JSON.parse(await readFile(path,"utf8"));if(m.version!==1||!m.feeds||typeof m.feeds!=="object"||Array.isArray(m.feeds))throw Error("MANIFEST_INVALID");return m;}
  catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")return {version:1,feeds:{}};throw Error("MANIFEST_INVALID");}
 }
+async function consumeBounded<T>(source:Readable,transforms:Transform[],consume:(input:Readable)=>Promise<T>){
+ const output=new PassThrough();
+ const done=pipeline([source,...transforms,output]);void done.catch(()=>{});
+ try{const value=await consume(output);await done;return value;}
+ finally{if(!output.readableEnded)output.destroy();await done.catch(()=>{});}
+}
 async function auditSnapshot(path:string,d:FeedDescriptor){
- let seen=0,eligible=0,review=0,excluded=0,invalid=0,sourceNameEligible=0;
- const counts={eligible,review,excluded,invalid,sourceNameEligible};
- for await(const row of parseAwinCsv(createReadStream(path).pipe(createGunzip()).pipe(limiter(4*1024**3)))){
+ return consumeBounded(createReadStream(path),[createGunzip(),limiter(4*1024**3)],async input=>{
+ let seen=0;
+ const counts={eligible:0,review:0,excluded:0,invalid:0,sourceNameEligible:0};
+ for await(const row of parseAwinCsv(input)){
   if(++seen>d.count||seen>2_000_000)throw Error("FEED_COUNT_MISMATCH");
   if(row.raw.merchant_id?.trim()!==d.merchant||row.raw.data_feed_id?.trim()!==d.feed)throw Error("FEED_SOURCE_MISMATCH");
   const n=normalizeAwinItem(row,{feedId:d.feed});
@@ -78,6 +85,7 @@ async function auditSnapshot(path:string,d:FeedDescriptor){
  }
  if(seen!==d.count||seen!==counts.eligible+counts.excluded+counts.review+counts.invalid||counts.invalid>0)throw Error("FEED_INCOMPLETE_OR_INVALID");
  return counts;
+ });
 }
 /** One pass; private files only. No database, publishing or deactivation.
  * Exclusive directory lock; operator must check stale lock after abrupt termination.
@@ -93,7 +101,7 @@ export async function monitorAwinFeeds(config:{publisher:string;secret:string;al
  const manifestPath=join(directory,"manifest.json");
  try{
   const manifest=await loadManifest(manifestPath);
-  const list=await parseFeedList((await getStream(fetcher,feedListUrl(config.publisher,config.secret),60_000)).pipe(limiter(16*1024**2)),allowed);
+  const list=await consumeBounded(await getStream(fetcher,feedListUrl(config.publisher,config.secret),60_000),[limiter(16*1024**2)],input=>parseFeedList(input,allowed));
   const results:{merchant:string;feed:string;state:string;records:number}[]=[];
   let downloaded=0;
   for(const d of list){
@@ -106,13 +114,20 @@ export async function monitorAwinFeeds(config:{publisher:string;secret:string;al
    if(downloaded>=max){results.push({merchant:d.merchant,feed:d.feed,state:"DEFERRED_BATCH_LIMIT",records:d.count});continue;}
    downloaded++;
    const tmp=join(directory,"."+randomUUID()+".part");
+   const packed=tmp+".gz";
    try{
-    const hash=createHash("sha256");
-    const hashing=new Transform({transform(chunk,_e,cb){hash.update(chunk);cb(null,chunk);}});
-    await pipeline(await getStream(fetcher,d.url,15*60_000),limiter(1024**3),hashing,createWriteStream(tmp,{mode:0o600,flags:"wx"}));
-    const sha256=hash.digest("hex");const counts=await auditSnapshot(tmp,d);
+    await pipeline(await getStream(fetcher,d.url,15*60_000),limiter(1024**3),createWriteStream(tmp,{mode:0o600,flags:"wx"}));
+    // The list endpoint promises CSV, not necessarily gzip. Accept either;
+    // gzip locally when the HTTP payload is plain CSV. Reject ZIP/HTML via
+    // strict identity, row count and schema checks during audit.
+    const handle=await open(tmp,"r");let magic:Buffer;
+    try{magic=Buffer.alloc(2);await handle.read(magic,0,2,0);}finally{await handle.close();}
+    if(magic[0]===0x1f&&magic[1]===0x8b)await rename(tmp,packed);
+    else await pipeline(createReadStream(tmp),createGzip(),limiter(1024**3),createWriteStream(packed,{mode:0o600,flags:"wx"}));
+    const hash=createHash("sha256");for await(const chunk of createReadStream(packed))hash.update(chunk);
+    const sha256=hash.digest("hex");const counts=await auditSnapshot(packed,d);
     const filename=id+"-"+sha256+".csv.gz";
-    await rename(tmp,join(directory,filename));
+    await rename(packed,join(directory,filename));
     manifest.feeds[id]={merchant:d.merchant,feed:d.feed,stamp:d.stamp,count:d.count,sha256,filename,...counts,compiler:COMPILER_V3_VERSION,admission:V3_ADMISSION_VERSION,status:"AUDITED_PENDING_RECONCILIATION"};
     await atomicJson(manifestPath,manifest);
     results.push({merchant:d.merchant,feed:d.feed,state:"AUDITED_PENDING_RECONCILIATION",records:d.count});
