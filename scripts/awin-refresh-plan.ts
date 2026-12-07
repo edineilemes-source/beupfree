@@ -1,0 +1,71 @@
+import pg from "pg";
+import {createReadStream} from "node:fs";
+import {readFile,stat} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {join,isAbsolute} from "node:path";
+import {createGunzip} from "node:zlib";
+import {PassThrough,Transform} from "node:stream";
+import {pipeline} from "node:stream/promises";
+import {parseAwinCsv} from "../server/integrations/awin/csv";
+import {planAwinRefresh} from "../server/integrations/awin/refreshPlan";
+import {V3_ADMISSION_VERSION} from "../server/integrations/awin/compilerV3Admission";
+import {COMPILER_V3_VERSION} from "../shared/product-knowledge/compilerV3";
+const args=process.argv.slice(2),arg=(name:string)=>args.find(x=>x.startsWith(name+"="))?.slice(name.length+1);
+const merchant=arg("--merchant")??"",feed=arg("--feed")??"",directory=process.env.UPPULSE_AWIN_MONITOR_DIRECTORY??"";
+async function main(){
+ if(!args.includes("--read-only")||!/^\d{2,12}$/.test(merchant)||!/^\d{2,12}$/.test(feed)||!isAbsolute(directory)||!process.env.AWIN_CURATOR_DATABASE_URL)throw Error("REFRESH_PLAN_CONFIG_REQUIRED");
+ if((await stat(directory)).mode&0o077)throw Error("REFRESH_PRIVATE_DIRECTORY_REQUIRED");
+ const manifest=JSON.parse(await readFile(join(directory,"manifest.json"),"utf8"));
+ const s=manifest.feeds?.[merchant+"-"+feed];
+ if(manifest.version!==1||s?.merchant!==merchant||s.feed!==feed||s.status!=="AUDITED_PENDING_RECONCILIATION"||s.compiler!==COMPILER_V3_VERSION||s.admission!==V3_ADMISSION_VERSION||s.invalid!==0||!Number.isSafeInteger(s.count)||s.count<1||s.count>2_000_000||! /^[a-f0-9]{64}$/.test(s.sha256)||s.filename!==merchant+"-"+feed+"-"+s.sha256+".csv.gz")throw Error("REFRESH_SNAPSHOT_NOT_VALIDATED");
+ const filename=join(directory,s.filename);
+ if((await stat(filename)).size>1024**3)throw Error("REFRESH_FILE_LIMIT");
+ const hash=createHash("sha256");
+ const bound=new Transform({transform(chunk,_e,cb){hash.update(chunk);cb(null,chunk)}});
+ let bytes=0;
+ const limit=new Transform({transform(chunk,_e,cb){bytes+=chunk.length;cb(bytes>4*1024**3?Error("REFRESH_BYTE_LIMIT"):null,chunk)}});
+ const pool=new pg.Pool({connectionString:process.env.AWIN_CURATOR_DATABASE_URL,max:1,connectionTimeoutMillis:10_000});
+ try{
+  const db=await pool.connect();
+  try{
+   await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+   await db.query("SET LOCAL statement_timeout='30s'");
+   if((await db.query("SHOW transaction_read_only")).rows[0]?.transaction_read_only!=="on")throw Error("REFRESH_READ_ONLY_REQUIRED");
+   const source=await db.query("SELECT f.id FROM commerce_feeds f JOIN commerce_merchants m ON m.id=f.merchant_id JOIN commerce_providers p ON p.id=f.provider_id WHERE m.external_merchant_id=$1 AND f.external_feed_id=$2 AND p.code='awin'",[merchant,feed]);
+   if(source.rows.length>1)throw Error("REFRESH_SOURCE_AMBIGUOUS");
+   const id=source.rows[0]?.id;
+   async function* baseline(){
+    if(!id)return;
+    let last="";
+    while(true){
+     const rows=(await db.query("SELECT id,raw_payload FROM commerce_raw_feed_items WHERE feed_id=$1 AND id>$2 ORDER BY id LIMIT 500",[id,last])).rows;
+     for(const r of rows){
+      last=r.id;
+      if(!r.raw_payload||typeof r.raw_payload!=="object"||Array.isArray(r.raw_payload))throw Error("REFRESH_RAW_INVALID");
+      const raw:Record<string,string>=Object.create(null);
+      for(const [k,v] of Object.entries(r.raw_payload)){if(typeof v==="string"||typeof v==="number"||typeof v==="boolean")raw[k]=String(v);}
+      yield {raw};
+     }
+     if(rows.length<500)break;
+    }
+   }
+   // Load baseline first, then begin streaming the feed. An async generator
+   // prevents buffering the download while paging through the database.
+   let verified=false;
+   async function* incoming(){
+    const out=new PassThrough();
+    const done=pipeline(createReadStream(filename),bound,createGunzip(),limit,out);void done.catch(()=>{});
+    try{
+     yield* parseAwinCsv(out);await done;
+     if(hash.digest("hex")!==s.sha256)throw Error("REFRESH_HASH_MISMATCH");
+     verified=true;
+    }finally{if(!out.readableEnded)out.destroy();await done.catch(()=>{});}
+   }
+   const result=await planAwinRefresh({merchant,feed,count:s.count},baseline(),incoming());
+   if(!verified)throw Error("REFRESH_HASH_NOT_VERIFIED");
+   await db.query("ROLLBACK");
+   console.log(JSON.stringify({...result,sha256:s.sha256,storedFeedExists:Boolean(id)},null,2));
+  }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
+ }finally{await pool.end();}
+}
+void main().catch(()=>{console.error("AWIN_REFRESH_PLAN_BLOCKED");process.exitCode=1;});
