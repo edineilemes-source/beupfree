@@ -6,15 +6,16 @@ import type {RequestHandler} from "express";
 import pg from "pg";
 import {PgCatalogSearchProjectionRepository,type CatalogSearchProjectionRepository,type SearchProjectionFilters} from "../catalogSearchProjection/repository";
 import {resolvePublicCatalogSource} from "./policy";
+import {isProductionRelease} from "./productionRelease";
 
 let operationalPool:pg.Pool|undefined;
-function repository():CatalogSearchProjectionRepository{operationalPool??=new pg.Pool({connectionString:process.env.AWIN_CURATOR_DATABASE_URL,max:4,application_name:"uppulse_public_catalog"});return new PgCatalogSearchProjectionRepository(operationalPool)}
+function repository():CatalogSearchProjectionRepository{operationalPool??=new pg.Pool({connectionString:process.env.AWIN_CURATOR_DATABASE_URL,max:4,application_name:"uppulse_public_catalog"});return new PgCatalogSearchProjectionRepository(operationalPool,isProductionRelease())}
 function enabled(){return resolvePublicCatalogSource(process.env)==="operational"}
 function brandPreviewOnly(){
  // The installed 1.3.9 preview agent predates the feature-flag addition.
  // It already pins a verified source SHA, port 5015 and an isolated DB clone.
  // Detect that session without requiring another terminal/agent installation.
- return process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY==="true"||
+ return isProductionRelease()||process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY==="true"||
   (process.env.PORT==="5015" &&
    /^[0-9a-f]{40}$/.test(process.env.UPPULSE_PREVIEW_SOURCE_SHA??"") &&
    process.env.UPPULSE_PUBLIC_CATALOG_SOURCE==="operational");
@@ -48,7 +49,7 @@ export function createOperationalPublicCatalogHandlers(getRepository:()=>Catalog
   ?rows.filter((row:any)=>Boolean(findSelectedBrandFromField(row.brand_raw)))
   :rows;
   if(!approvedRows.length)return res.status(404).json({error:"Produto não encontrado"});const first:any=approvedRows[0];res.setHeader("X-UpPulse-Catalog-Source","operational");res.json({...product(first),images:first.primary_image_url?[{url:first.primary_image_url,isPrimary:true}]:[],offers:approvedRows.map(offer)})}catch(error){console.error("Operational product detail failed",error instanceof Error?error.message:"unknown");res.status(503).json({error:"Catálogo operacional temporariamente indisponível"})}};
- const click:RequestHandler=async(req,res,next)=>{if(!enabled())return next();try{const row:any=await getRepository().getOffer(req.params.offerId);if(!row?.affiliate_url||brandPreviewOnly()&&!findSelectedBrandFromField(row.brand_raw))return res.status(404).json({error:"Oferta não encontrada"});const target=new URL(row.affiliate_url);if(target.protocol!=="https:"&&target.protocol!=="http:")return res.status(404).json({error:"Oferta não encontrada"});res.redirect(row.affiliate_url)}catch(error){console.error("Operational affiliate click failed",error instanceof Error?error.message:"unknown");res.status(503).json({error:"Oferta temporariamente indisponível"})}};
+ const click:RequestHandler=async(req,res,next)=>{if(!enabled())return next();try{const row:any=await getRepository().getOffer(req.params.offerId);if(!row?.affiliate_url||brandPreviewOnly()&&!findSelectedBrandFromField(row.brand_raw))return res.status(404).json({error:"Oferta não encontrada"});const target=new URL(row.affiliate_url);if(target.username||target.password||(isProductionRelease()?target.protocol!=="https:":target.protocol!=="https:"&&target.protocol!=="http:"))return res.status(404).json({error:"Oferta não encontrada"});res.redirect(row.affiliate_url)}catch(error){console.error("Operational affiliate click failed",error instanceof Error?error.message:"unknown");res.status(503).json({error:"Oferta temporariamente indisponível"})}};
  return{list:listHandler,detail,click};
 }
 const handlers=createOperationalPublicCatalogHandlers();

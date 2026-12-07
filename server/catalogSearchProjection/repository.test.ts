@@ -62,3 +62,18 @@ test("preview brand gate scopes products, total and every dimension facet before
  assert.ok(!calls[legacyCalls].sql.includes("lower(btrim(c.brand_raw))"));
  assert.match(calls[legacyCalls].sql,/brand_normalized = ANY/);
 });
+
+test("production list, count, facets, detail and click share fresh sports and verified offer gates",async()=>{
+ const calls:{sql:string;params:unknown[]}[]=[];
+ const db:any={query:async(sql:string,params:unknown[])=>{calls.push({sql,params});return {rows:[{total:1}]}}};
+ const repo=new PgCatalogSearchProjectionRepository(db,true);
+ await repo.listProducts({page:1,pageSize:10,sort:"recommended"});
+ await repo.countProducts({});await repo.getFacets({});
+ await repo.getProduct("p");await repo.getOffer("o");
+ assert.equal(calls.length,5);
+ for(const {sql,params} of calls){
+  for(const fragment of ["SNEAKER_CONFIRMED","LIFESTYLE","verified.in_stock IS TRUE","verified.current_price=c.current_price","verified.last_seen_at","interval '3 days'","lower(btrim(c.brand_raw))","c.activities &&","REGULAR_PRICE"])assert.ok(sql.includes(fragment),fragment);
+  assert.ok(params.some(v=>Array.isArray(v)&&v.includes("RUNNING")));
+ }
+ assert.equal(calls[3].params.at(-1),"p");assert.equal(calls[4].params.at(-1),"o");
+});

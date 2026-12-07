@@ -8,6 +8,7 @@ import express, {
 } from "express";
 
 import { registerRoutes } from "./routes";
+import {assertProductionReleaseConfig,createProductionReleaseBoundary,isProductionRelease} from "./publicCatalog/productionRelease";
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -21,6 +22,8 @@ export function log(message: string, source = "express") {
 }
 
 export const app = express();
+// Must precede every internal router, not only the legacy demo guard.
+app.use(createProductionReleaseBoundary());
 
 declare module 'http' {
   interface IncomingMessage {
@@ -49,7 +52,7 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
+      if (capturedJsonResponse && !isProductionRelease()) {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }
 
@@ -67,12 +70,17 @@ app.use((req, res, next) => {
 export default async function runApp(
   setup: (app: Express, server: Server) => Promise<void>,
 ) {
+  assertProductionReleaseConfig();
   const server = await registerRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
 
+    if(isProductionRelease()){
+      console.error("PUBLIC_REQUEST_FAILED");
+      return res.status(status>=400&&status<=599?status:500).json({message:"Não foi possível concluir a solicitação."});
+    }
     res.status(status).json({ message });
     throw err;
   });
