@@ -70,3 +70,23 @@ test("free source discovery: official domains only, tracking stripped, no automa
  assert.equal(q.documentedModels.length,0);
  assert.equal(q.publishAllowed,false);
 });
+
+test("eligible sport footwear without model expression retains original name, no fabricated merge",()=>{
+ const x=item({product_name:"Tênis Asics Corrida Masculino Preto 40"});
+ const r=assessAwinCompilerV3(x);
+ assert.equal(r.v3.proposal,null);
+ assert.equal(r.eligibility.status,"IN_SCOPE_CONFIRMED");
+ assert.equal(r.displayName,x.product.name);
+ assert.equal(r.identityResolution,"SOURCE_NAME_ONLY");
+ assert.equal(r.modelIdentity,null);assert.equal(r.masterMergeAllowed,false);
+ const k=createV3FeedKnowledge();k.add(r,x);assert.equal(k.report().sourceNameEligible,1);
+ assert.notEqual(assessAwinCompilerV3(item({product_name:x.product.name,in_stock:"0"})).eligibility.status,"IN_SCOPE_CONFIRMED");
+});
+test("reordered unknown model keeps original title instead of asserting equivalence",()=>{
+ const x=item({brand_name:"Olympikus",product_name:"Tênis 2 Corre Olympikus Corrida"});
+ const r=assessAwinCompilerV3(x);
+ assert.equal(r.eligibility.status,"IN_SCOPE_CONFIRMED");
+ assert.equal(r.displayName,x.product.name);
+ assert.equal(r.modelIdentity,null);
+ assert.equal(r.masterMergeAllowed,false);
+});
