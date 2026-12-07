@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.4.0"
+VERSION="1.4.1"
 AUDIT_BRANCH="feat/uppulse-conhecimento-auditoria-feeds-reais-20261130"
 PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
 HOMOLOG_BRANCH="homolog/uppulse-consolidado-20261201"
@@ -36,6 +36,11 @@ def parse(action,body):
   return {}
  try:d=json.loads(body)
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
+ if action=="AUDITAR_FEEDS_AWIN":
+  if not isinstance(d,dict) or set(d)!={"commit","merchant"}:raise ValueError("BAD_PARAMETERS")
+  if not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("BAD_SHA")
+  if not isinstance(d["merchant"],str) or not re.fullmatch(r"\d{2,12}",d["merchant"]):raise ValueError("INVALID_PARTNER_SOURCE")
+  return d
  if action=="INTEGRAR_AWIN":
   if not isinstance(d,dict) or set(d)!={"merchant","feedId"}:raise ValueError("BAD_PARAMETERS")
   if any(not isinstance(d[key],str) or not re.fullmatch(r"\d{2,12}",d[key]) for key in ("merchant","feedId")):
@@ -215,6 +220,50 @@ def stop(port):
  (S/("preview-"+str(port)+".json")).unlink(missing_ok=True)
  return "Managed preview on "+str(port)+" stopped; no other processes touched"
 def execute(action,args):
+ if action=="AUDITAR_FEEDS_AWIN":
+  # Explicit owner request, immutable homologation snapshot, no write access to DB.
+  # Never accept URL, credentials, command or directory from an issue.
+  secret=os.environ.get("AWIN_DATAFEED_KEY","")
+  if not secret:
+   import stat
+   keyfile=pathlib.Path.home()/".config/uppulse/awin-datafeed.key"
+   try:
+    info=keyfile.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_size>512:
+     raise RuntimeError("AWIN_KEY_FILE_NOT_PRIVATE")
+    secret=keyfile.read_text().strip()
+   except FileNotFoundError:raise RuntimeError("AWIN_DATAFEED_KEY_REQUIRED")
+  if not re.fullmatch(r"[A-Za-z0-9_-]{1,512}",secret):raise RuntimeError("AWIN_DATAFEED_KEY_INVALID")
+  container,_,port,database,_,_,_,_=catalog_database()
+  if container!="beupfree-catalog-pg17-audit" or port!="5436" or database!="uppulse_catalog":
+   raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
+  path=snapshot(args["commit"],HOMOLOG_BRANCH)
+  try:
+   validate(path,"basic")
+   directory=pathlib.Path.home()/".local/state/uppulse-awin-monitor"
+   directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+   if directory.is_symlink() or directory.stat().st_mode&0o077:raise RuntimeError("AWIN_MONITOR_DIRECTORY_NOT_PRIVATE")
+   env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE")}
+   env.update({"AWIN_PUBLISHER_ID":"3047653","AWIN_DATAFEED_KEY":secret,
+    "UPPULSE_AWIN_MONITOR_ENABLED":"true","UPPULSE_AWIN_MONITOR_MERCHANTS":args["merchant"],
+    "UPPULSE_AWIN_MONITOR_DIRECTORY":str(directory),"UPPULSE_AWIN_MONITOR_MINUTES":"120",
+    "UPPULSE_DISABLE_EXTERNAL_JOBS":"true","RESEARCH_PAID_ENABLED":"false"})
+   result=subprocess.run(["node","--import","tsx","scripts/awin-feed-monitor.ts"],cwd=path,env=env,capture_output=True,text=True,timeout=5400)
+   try:data=json.loads(result.stdout)
+   except ValueError:raise RuntimeError("AWIN_MONITOR_FAILED")
+   if data.get("mode")!="ACQUISITION_AND_AUDIT_ONLY" or data.get("catalogWrites")!=0 or data.get("published")!=0:
+    raise RuntimeError("AWIN_MONITOR_RESULT_UNSAFE")
+   summary=[]
+   for row in data.get("results",[]):
+    if row.get("merchant")!=args["merchant"] or not re.fullmatch(r"\d{2,12}",str(row.get("feed",""))) or row.get("state") not in {"AUDITED_PENDING_RECONCILIATION","UNCHANGED_PENDING_RECONCILIATION","DEFERRED_BATCH_LIMIT","BLOCKED_DOWNLOAD_OR_AUDIT"} or type(row.get("records")) is not int:
+     raise RuntimeError("AWIN_MONITOR_RESULT_INVALID")
+    summary.append({k:row[k] for k in ("merchant","feed","state","records")})
+   if len(summary)>100:raise RuntimeError("AWIN_MONITOR_TOO_MANY_FEEDS")
+   if not summary:raise RuntimeError("AWIN_NO_MATCHING_ACTIVE_FEEDS")
+   # Summarize failure as a controlled diagnostic, never report raw CSV/URLs.
+   report_data={"status":"AUDIT_COMPLETE" if result.returncode==0 else "AUDIT_BLOCKED_OR_PARTIAL","results":summary,"catalogWrites":0,"published":0}
+   return "AWIN acquisition audit: "+json.dumps(report_data,ensure_ascii=False)[:2500]
+  finally:shutil.rmtree(path,ignore_errors=True)
  if action=="AUDITAR_NOMES":
   # Audit is strictly read-only, only on the previously verified clone at 5436.
   container,_,port,database,_,_,_,_=catalog_database()
@@ -391,7 +440,7 @@ def cycle():
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN"}:continue
   mark(n)
   try:
    args=parse(action,item.get("body") or "")

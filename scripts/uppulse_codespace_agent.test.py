@@ -196,4 +196,10 @@ class BridgeContract(unittest.TestCase):
    self.assertIn("kr7",message)
    self.assertNotIn("SHOULD_NOT_APPEAR",message)
    self.assertNotIn("postgresql://secret",message)
+ def test_feed_audit_accepts_only_pinned_sha_and_numeric_merchant(self):
+  body={"commit":"a"*40,"merchant":"17697"}
+  self.assertEqual(bridge.parse("AUDITAR_FEEDS_AWIN",json.dumps(body)),body)
+  for patch in ({"merchant":"1;id"},{"commit":"main"},{"url":"https://example.com"},{"secret":"abc"},{"directory":"/tmp"}):
+   with self.assertRaises(ValueError):bridge.parse("AUDITAR_FEEDS_AWIN",json.dumps({**body,**patch}))
+
 if __name__=="__main__":unittest.main()
