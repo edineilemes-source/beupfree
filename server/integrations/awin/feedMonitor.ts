@@ -57,7 +57,7 @@ async function getStream(fetcher:Fetcher,url:string,timeout:number){
 }
 async function atomicJson(path:string,value:unknown){
  const tmp=path+"."+randomUUID()+".tmp";
- try{await writeFile(tmp,JSON.stringify(value,null,2),{mode:0o600,flag:"wx"});await rename(tmp,path);}finally{await rm(tmp,{force:true});await rm(packed,{force:true});}
+ try{await writeFile(tmp,JSON.stringify(value,null,2),{mode:0o600,flag:"wx"});await rename(tmp,path);}finally{await rm(tmp,{force:true});}
 }
 async function loadManifest(path:string):Promise<Manifest>{
  try{const m=JSON.parse(await readFile(path,"utf8"));if(m.version!==1||!m.feeds||typeof m.feeds!=="object"||Array.isArray(m.feeds))throw Error("MANIFEST_INVALID");return m;}
@@ -132,7 +132,7 @@ export async function monitorAwinFeeds(config:{publisher:string;secret:string;al
     await atomicJson(manifestPath,manifest);
     results.push({merchant:d.merchant,feed:d.feed,state:"AUDITED_PENDING_RECONCILIATION",records:d.count});
    }catch{results.push({merchant:d.merchant,feed:d.feed,state:"BLOCKED_DOWNLOAD_OR_AUDIT",records:d.count});}
-   finally{await rm(tmp,{force:true});}
+   finally{await rm(tmp,{force:true});await rm(packed,{force:true});}
   }
   const report={mode:"ACQUISITION_AND_AUDIT_ONLY",checkedAt:new Date().toISOString(),results,missingFromList:Object.keys(manifest.feeds).filter(k=>!list.some(d=>key(d)===k)),catalogWrites:0,published:0};
   await atomicJson(join(directory,"last-run.json"),report);
