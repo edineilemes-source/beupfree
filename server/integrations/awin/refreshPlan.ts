@@ -8,15 +8,16 @@ import type {AwinFeedItem,NormalizedAwinItem} from "./types";
 import {createHash} from "node:crypto";
 import {evaluateCommercialPrice,type CommercialPriceEvaluation} from "./operationalCatalog";
 import type {CommercialRefreshCandidate} from "./refreshCommercialAudit";
+import {nonPriceFingerprint,prepareRawPriceReplay} from "./refreshPriceSource";
 
 export type RefreshSource={merchant:string;feed:string;count:number};
 export type BaselineRow={raw:Record<string,string>;identityHash?:string;contentHash?:string};
-type Identity={product:string;variant:string;offer:string;content:string;nonCommercial:string;price:CommercialPriceEvaluation};
+type Identity={product:string;variant:string;offer:string;content:string;nonCommercial:string;price:CommercialPriceEvaluation;identityHash:string;contentHash:string;nonPriceFingerprint:string;verifiedStoredHash:boolean};
 const commercialFields=new Set(["search_price","store_price","product_price_old","rrp_price","base_price","saving","savings_percent","in_stock","is_for_sale","stock_quantity","stock_status","last_updated","valid_from","valid_to","web_offer"]);
 const digest=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
-function identity(item:NormalizedAwinItem):Identity{
+function identity(item:NormalizedAwinItem,baseline?:BaselineRow):Identity{
  const entries=Object.entries(item.raw.payload).filter(([k])=>!/(?:api.?key|access.?token|password|secret|feed.?url)/i.test(k)).sort(([a],[b])=>a.localeCompare(b));
- return {product:item.productKey,variant:item.variantKey,offer:item.offerKey,content:digest(entries),nonCommercial:digest(entries.filter(([k])=>!commercialFields.has(k))),price:evaluateCommercialPrice({currentPrice:item.offer.currentPrice,previousPrice:item.offer.prices.old,discountPercent:item.offer.prices.savingsPercent,currency:item.offer.currency})};
+ return {identityHash:item.raw.identityHash,contentHash:item.raw.contentHash,nonPriceFingerprint:nonPriceFingerprint(item.raw.payload),verifiedStoredHash:baseline?.identityHash===item.raw.identityHash&&baseline?.contentHash===item.raw.contentHash,product:item.productKey,variant:item.variantKey,offer:item.offerKey,content:digest(entries),nonCommercial:digest(entries.filter(([k])=>!commercialFields.has(k))),price:evaluateCommercialPrice({currentPrice:item.offer.currentPrice,previousPrice:item.offer.prices.old,discountPercent:item.offer.prices.savingsPercent,currency:item.offer.currency})};
 }
 function normalize(row:AwinFeedItem,source:RefreshSource){
  if(row.raw.merchant_id?.trim()!==source.merchant||row.raw.data_feed_id?.trim()!==source.feed)throw Error("REFRESH_SOURCE_MISMATCH");
@@ -31,7 +32,7 @@ export async function planAwinRefresh(source:RefreshSource,baseline:AsyncIterabl
  for await(const row of baseline){
   const item=normalize({raw:row.raw,rowNumber:previous.size+1},source);
   if(previous.has(item.raw.identityHash)||previousOffers.has(item.offerKey))throw Error("REFRESH_BASELINE_AMBIGUOUS");
-  previous.set(item.raw.identityHash,identity(item));previousOffers.add(item.offerKey);
+  previous.set(item.raw.identityHash,identity(item,row));previousOffers.add(item.offerKey);
   if(previous.size>2_000_000)throw Error("REFRESH_BASELINE_LIMIT");
  }
  const baselineCount=previous.size;
@@ -55,7 +56,7 @@ export async function planAwinRefresh(source:RefreshSource,baseline:AsyncIterabl
   else if(old.content===next.content)counts.unchangedEligible++;
   else if(old.nonCommercial===next.nonCommercial){
    counts.commercialChangeCandidate++;
-   onCommercialCandidate?.({awId:item.raw.awProductId??"",merchantSku:item.raw.merchantProductId??"",previous:old.price,next:a.price,available:item.offer.availability.inStock===true&&item.offer.availability.isForSale!==false});
+   onCommercialCandidate?.({awId:item.raw.awProductId??"",merchantSku:item.raw.merchantProductId??"",previous:old.price,next:a.price,available:item.offer.availability.inStock===true&&item.offer.availability.isForSale!==false,rawPriceReplay:prepareRawPriceReplay(old,item)});
   }
   else counts.metadataChangeCandidate++;
  }

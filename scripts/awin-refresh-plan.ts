@@ -41,13 +41,13 @@ async function main(){
     if(!id)return;
     let last="";
     while(true){
-     const rows=(await db.query("SELECT id,raw_payload FROM commerce_raw_feed_items WHERE feed_id=$1 AND id>$2 ORDER BY id LIMIT 500",[id,last])).rows;
+     const rows=(await db.query("SELECT id,raw_payload,identity_hash,content_hash FROM commerce_raw_feed_items WHERE feed_id=$1 AND id>$2 ORDER BY id LIMIT 500",[id,last])).rows;
      for(const r of rows){
       last=r.id;
       if(!r.raw_payload||typeof r.raw_payload!=="object"||Array.isArray(r.raw_payload))throw Error("REFRESH_RAW_INVALID");
       const raw:Record<string,string>=Object.create(null);
       for(const [k,v] of Object.entries(r.raw_payload)){if(typeof v==="string"||typeof v==="number"||typeof v==="boolean")raw[k]=String(v);}
-      yield {raw};
+      yield {raw,identityHash:r.identity_hash,contentHash:r.content_hash};
      }
      if(rows.length<500)break;
     }

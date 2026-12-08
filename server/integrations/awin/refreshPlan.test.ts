@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {planAwinRefresh} from "./refreshPlan";
 import type {CommercialRefreshCandidate} from "./refreshCommercialAudit";
+import {normalizeAwinItem,isInvalidAwinItem} from "./normalize";
+import {rawPriceContentHash,verifyRawPriceReplay} from "./refreshPriceSource";
 function raw(id:string,changes:Record<string,string>={}){
  return {merchant_id:"12345",data_feed_id:"56789",merchant_name:"Loja",product_name:"Tênis Asics Corrida Masculino Preto 40",brand_name:"Asics",product_type:"Calçados - Corrida",aw_product_id:id,merchant_product_id:id,merchant_deep_link:"https://shop.example/"+id,aw_deep_link:"https://awin.example/"+id,merchant_image_url:"https://image.example/p",search_price:"299.90",currency:"BRL",in_stock:"1","Fashion:size":"40",colour:"Preto",...changes};
 }
@@ -37,4 +39,25 @@ test("commercial candidates carry prior and new price evidence but not raw paylo
  assert.equal(candidates[0].next.status,"REGULAR_PRICE");
  assert.equal(candidates[0].available,true);
  assert.equal("raw" in candidates[0],false);
+});
+
+test("raw replay binds exact persisted hash and preserves every non-price field",async()=>{
+ const prior=raw("1"), item=normalizeAwinItem({raw:prior,rowNumber:1},{feedId:source.feed});
+ assert.ok(!isInvalidAwinItem(item));
+ const baseline={raw:prior,identityHash:item.raw.identityHash,contentHash:item.raw.contentHash};
+ assert.equal(rawPriceContentHash(prior),item.raw.contentHash);
+ const next=raw("1",{search_price:"249.90",last_updated:"2026-12-08 12:00:00"});
+ const captured:CommercialRefreshCandidate[]=[];
+ await planAwinRefresh({...source,count:1},[baseline],input(next),c=>captured.push(c));
+ const replay=captured[0].rawPriceReplay;
+ assert.ok(replay);
+ assert.deepEqual(verifyRawPriceReplay(prior,item.raw.identityHash,item.raw.contentHash,replay),next);
+ assert.throws(()=>verifyRawPriceReplay({...prior,search_price:"299.91"},item.raw.identityHash,item.raw.contentHash,replay),/STALE_BASELINE/);
+ assert.throws(()=>verifyRawPriceReplay(prior,item.raw.identityHash,item.raw.contentHash,{...replay,nextContentHash:"0".repeat(64)}),/CONTENT_MISMATCH/);
+ const blocked:CommercialRefreshCandidate[]=[];
+ await planAwinRefresh({...source,count:1},[baseline],input(raw("1",{search_price:"249.90",stock_quantity:"3"})),c=>blocked.push(c));
+ assert.equal(blocked[0].rawPriceReplay,null);
+ const stale:CommercialRefreshCandidate[]=[];
+ await planAwinRefresh({...source,count:1},[{...baseline,contentHash:"0".repeat(64)}],input(next),c=>stale.push(c));
+ assert.equal(stale[0].rawPriceReplay,null);
 });

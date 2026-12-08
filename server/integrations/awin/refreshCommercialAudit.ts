@@ -4,8 +4,9 @@
  */
 import type pg from "pg";
 import type {CommercialPriceEvaluation} from "./operationalCatalog";
+import type {RawPriceReplay} from "./refreshPriceSource";
 type Queryable=Pick<pg.Pool,"query">;
-export type CommercialRefreshCandidate={awId:string;merchantSku:string;previous:CommercialPriceEvaluation;next:CommercialPriceEvaluation;available:boolean};
+export type CommercialRefreshCandidate={awId:string;merchantSku:string;previous:CommercialPriceEvaluation;next:CommercialPriceEvaluation;available:boolean;rawPriceReplay?:RawPriceReplay|null};
 const cents=(v:number|null):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>0&&v<=99_999_999.99&&Math.abs(v*100-Math.round(v*100))<0.000001;
 function qualified(p:CommercialPriceEvaluation){
  return cents(p.currentPrice)&&(
