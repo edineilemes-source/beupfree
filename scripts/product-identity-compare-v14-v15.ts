@@ -7,9 +7,9 @@ const decision = z.enum(["AUTO_MATCH", "REVIEW", "NO_MATCH"]);
 const evidence = z.object({ decision, reasons: z.array(z.string()), conflicts: z.array(z.string()) });
 const reportSchema = z.object({
   transactionReadOnly: z.literal("on"), rollback: z.literal(true),
-  timings: z.record(z.number()),
+  timings: z.record(z.string(), z.number()),
   shadow: z.object({ status: z.literal("COMPLETE"), logical: z.object({
-    mode: z.literal("SHADOW"), versions: z.record(z.string()), config: z.record(z.number()),
+    mode: z.literal("SHADOW"), versions: z.record(z.string(), z.string()), config: z.record(z.string(), z.number()),
     coverageLimited: z.boolean(), inputManifestHash: z.string(),
     snapshots: z.array(z.object({ key: z.string(), productId: z.string(), providerId: z.string(), merchantId: z.string(),
       input: identityInputSchema, scope: z.object({ kind: z.string(), variantId: z.string().optional() }) })),
