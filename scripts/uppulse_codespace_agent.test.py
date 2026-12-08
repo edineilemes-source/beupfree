@@ -202,4 +202,37 @@ class BridgeContract(unittest.TestCase):
   for patch in ({"merchant":"1;id"},{"commit":"main"},{"url":"https://example.com"},{"secret":"abc"},{"directory":"/tmp"}):
    with self.assertRaises(ValueError):bridge.parse("AUDITAR_FEEDS_AWIN",json.dumps({**body,**patch}))
 
+class AwinRefreshBridgeContract(unittest.TestCase):
+ def test_fixed_actions_and_parameters(self):
+  diag={"merchant":"17697"}
+  plan={"commit":"a"*40,"merchant":"17697","feed":"53075"}
+  self.assertEqual(bridge.parse("DIAGNOSTICAR_FEEDS_AWIN",json.dumps(diag)),diag)
+  self.assertEqual(bridge.parse("PLANEJAR_ATUALIZACAO_AWIN",json.dumps(plan)),plan)
+  for action,body in (("DIAGNOSTICAR_FEEDS_AWIN",{**diag,"path":"/tmp/a"}),("PLANEJAR_ATUALIZACAO_AWIN",{**plan,"sql":"DELETE FROM offers"}),("PLANEJAR_ATUALIZACAO_AWIN",{**plan,"feed":"$(id)"})):
+   with self.assertRaises(ValueError):bridge.parse(action,json.dumps(body))
+ def test_monitor_results_never_disclose_urls_or_secrets(self):
+  row={"merchant":"17697","feed":"53075","state":"BLOCKED_DOWNLOAD_OR_AUDIT","records":10,"reason":"AWIN_HTTP_403","secret":"DO_NOT_RETURN"}
+  data={"mode":"ACQUISITION_AND_AUDIT_ONLY","catalogWrites":0,"published":0,"results":[row]}
+  self.assertEqual(bridge.safe_awin_results(data,"17697")[0]["reason"],"AWIN_HTTP_403")
+  row["reason"]="https://secret.example/api"
+  self.assertNotIn("secret",json.dumps(bridge.safe_awin_results(data,"17697")))
+  with self.assertRaisesRegex(RuntimeError,"AWIN_NO_MATCHING_ACTIVE_FEEDS"):
+   bridge.safe_awin_results(data,"17698")
+ def test_plan_never_accepts_writes_or_out_of_scope_db(self):
+  with self.assertRaisesRegex(RuntimeError,"REFRESH_PLAN_UNSAFE"):
+   bridge.safe_refresh_plan({"catalogWrites":1},"17697","53075")
+  with patch.object(bridge,"catalog_database",return_value=("wrong","127.0.0.1","5435","postgres","u","p",1,1)),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):
+    bridge.execute("PLANEJAR_ATUALIZACAO_AWIN",{"commit":"a"*40,"merchant":"17697","feed":"53075"})
+   snapshot.assert_not_called()
+ def test_plan_summary_aggregate_only(self):
+  counts={"inspected":3,"newEligible":1,"newExcludedOrReview":1,"unchangedEligible":1,"unchangedExcludedOrReview":0,"commercialChangeCandidate":0,"metadataChangeCandidate":0,"identityChangeReview":0,"existingNoLongerEligible":0,"missingFromCompleteFeed":0,"unresolvedEligible":0}
+  data={"mode":"READ_ONLY_REFRESH_PLAN","complete":True,"catalogWrites":0,"published":0,"automaticDeactivationAllowed":False,"source":{"merchant":"17697","feed":"53075","count":3},"baselineCount":1,"counts":counts,"secret":"DO_NOT_RETURN"}
+  result=bridge.safe_refresh_plan(data,"17697","53075")
+  self.assertEqual(result["counts"],counts)
+  self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
+  data["counts"]["inspected"]=2
+  with self.assertRaisesRegex(RuntimeError,"REFRESH_PLAN_COUNTS_INVALID"):
+   bridge.safe_refresh_plan(data,"17697","53075")
+
 if __name__=="__main__":unittest.main()

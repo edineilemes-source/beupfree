@@ -110,7 +110,7 @@ if ! tail -20 "$state/bridge.log" | grep -q UPPULSE_BRIDGE_READY;then
  exit 2
 fi
 echo "UPPULSE_BRIDGE_READY: GitHub Issues queue active (after dependency preflight)"
-echo "Actions: STATUS, VALIDAR, PREVIEW (5011-5015), PARAR PREVIEW, INTEGRAR_AWIN, AUDITAR_NOMES, AUDITAR_WORKTREE, AUDITAR_FEEDS_AWIN (read-only catalog)"
+echo "Actions: STATUS, VALIDAR, PREVIEW (5011-5015), PARAR PREVIEW, INTEGRAR_AWIN, AUDITAR_NOMES, AUDITAR_WORKTREE, AUDITAR_FEEDS_AWIN, DIAGNOSTICAR_FEEDS_AWIN, PLANEJAR_ATUALIZACAO_AWIN (read-only catalog)"
 echo "Catalog writes only through owner-authorized INTEGRAR_AWIN on verified clone; no reset/checkout/commit/push"
 echo
 echo "Recovery installed on terminal attach; stopped Codespace still requires opening the workspace; postStart rebuild hook not yet verified"

@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.4.1"
+VERSION="1.4.2"
 AUDIT_BRANCH="feat/uppulse-conhecimento-auditoria-feeds-reais-20261130"
 PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
 HOMOLOG_BRANCH="homolog/uppulse-consolidado-20261201"
@@ -36,6 +36,12 @@ def parse(action,body):
   return {}
  try:d=json.loads(body)
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
+ if action in {"DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN"}:
+  expected={"merchant"} if action=="DIAGNOSTICAR_FEEDS_AWIN" else {"commit","merchant","feed"}
+  if not isinstance(d,dict) or set(d)!=expected:raise ValueError("BAD_PARAMETERS")
+  for k in expected:
+   if not isinstance(d[k],str) or not re.fullmatch(r"[0-9a-f]{40}" if k=="commit" else r"\d{2,12}",d[k]):raise ValueError("INVALID_REFRESH_SCOPE")
+  return d
  if action=="AUDITAR_FEEDS_AWIN":
   if not isinstance(d,dict) or set(d)!={"commit","merchant"}:raise ValueError("BAD_PARAMETERS")
   if not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("BAD_SHA")
@@ -219,7 +225,89 @@ def stop(port):
  os.killpg(d["pid"],signal.SIGTERM)
  (S/("preview-"+str(port)+".json")).unlink(missing_ok=True)
  return "Managed preview on "+str(port)+" stopped; no other processes touched"
+AWIN_STATES={"AUDITED_PENDING_RECONCILIATION","UNCHANGED_PENDING_RECONCILIATION","DEFERRED_BATCH_LIMIT","BLOCKED_DOWNLOAD_OR_AUDIT"}
+AWIN_SAFE_REASON=re.compile(r"(?:AWIN_(?:NETWORK_FAILED|REDIRECT_BLOCKED|HTTP_[1-5]\d\d)|FEED_(?:COUNT_MISMATCH|SOURCE_MISMATCH|INCOMPLETE_OR_INVALID|URL_CONFIG_INVALID)|BYTE_LIMIT_EXCEEDED|CSV_FORMAT_INVALID|DISK_SPACE_EXHAUSTED|GZIP_INVALID|DOWNLOAD_OR_AUDIT_FAILED)")
+def monitor_directory():
+ import stat
+ d=pathlib.Path.home()/".local/state/uppulse-awin-monitor"
+ info=d.lstat()
+ if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
+  raise RuntimeError("AWIN_MONITOR_DIRECTORY_NOT_PRIVATE")
+ return d
+def safe_awin_results(data,merchant,strict=False):
+ if not isinstance(data,dict) or data.get("mode")!="ACQUISITION_AND_AUDIT_ONLY" or data.get("catalogWrites")!=0 or data.get("published")!=0:
+  raise RuntimeError("AWIN_MONITOR_RESULT_UNSAFE")
+ rows=data.get("results")
+ if not isinstance(rows,list) or len(rows)>100:raise RuntimeError("AWIN_MONITOR_RESULT_INVALID")
+ summary=[]
+ for row in rows:
+  if not isinstance(row,dict):raise RuntimeError("AWIN_MONITOR_RESULT_INVALID")
+  if row.get("merchant")!=merchant:
+   if strict:raise RuntimeError("AWIN_MONITOR_RESULT_INVALID")
+   continue
+  if not re.fullmatch(r"\d{2,12}",str(row.get("feed",""))) or row.get("state") not in AWIN_STATES or type(row.get("records")) is not int or not 0<=row["records"]<=2_000_000:
+   raise RuntimeError("AWIN_MONITOR_RESULT_INVALID")
+  result={k:row[k] for k in ("merchant","feed","state","records")}
+  reason=row.get("reason")
+  if reason is not None:
+   result["reason"]=reason if isinstance(reason,str) and AWIN_SAFE_REASON.fullmatch(reason) else "DOWNLOAD_OR_AUDIT_FAILED"
+  summary.append(result)
+ if not summary:raise RuntimeError("AWIN_NO_MATCHING_ACTIVE_FEEDS")
+ return summary
+def read_awin_report(merchant):
+ import stat
+ file=monitor_directory()/"last-run.json"
+ info=file.lstat()
+ if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_size>128*1024:
+  raise RuntimeError("AWIN_REPORT_NOT_PRIVATE")
+ data=json.loads(file.read_text())
+ checked=data.get("checkedAt","")
+ if not isinstance(checked,str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z",checked):
+  raise RuntimeError("AWIN_REPORT_TIMESTAMP_INVALID")
+ return {"checkedAt":checked,"results":safe_awin_results(data,merchant),"catalogWrites":0,"published":0}
+def safe_refresh_plan(data,merchant,feed):
+ if not isinstance(data,dict) or data.get("mode")!="READ_ONLY_REFRESH_PLAN" or data.get("complete") is not True or data.get("catalogWrites")!=0 or data.get("published")!=0 or data.get("automaticDeactivationAllowed") is not False:
+  raise RuntimeError("REFRESH_PLAN_UNSAFE")
+ source=data.get("source")
+ if not isinstance(source,dict) or source.get("merchant")!=merchant or source.get("feed")!=feed:
+  raise RuntimeError("REFRESH_PLAN_SCOPE_MISMATCH")
+ def counts(obj,keys):
+  if not isinstance(obj,dict) or any(type(obj.get(k)) is not int or not 0<=obj[k]<=2_000_000 for k in keys):
+   raise RuntimeError("REFRESH_PLAN_COUNTS_INVALID")
+  return {k:obj[k] for k in keys}
+ c=counts(data.get("counts"),("inspected","newEligible","newExcludedOrReview","unchangedEligible","unchangedExcludedOrReview","commercialChangeCandidate","metadataChangeCandidate","identityChangeReview","existingNoLongerEligible","missingFromCompleteFeed","unresolvedEligible"))
+ n=counts(source,("count",))["count"]
+ baseline=counts(data,("baselineCount",))["baselineCount"]
+ if c["inspected"]!=n or c["missingFromCompleteFeed"]>baseline or sum(v for k,v in c.items() if k not in {"inspected","missingFromCompleteFeed","unresolvedEligible"})!=n:
+  raise RuntimeError("REFRESH_PLAN_COUNTS_INVALID")
+ audit=data.get("historicalIdentityAudit")
+ history=None
+ if audit is not None:
+  if not isinstance(audit,dict) or audit.get("automaticWritesAllowed") is not False or audit.get("status")!="READ_ONLY_HISTORICAL_COVERAGE":
+   raise RuntimeError("REFRESH_PLAN_UNSAFE")
+  history=counts(audit,("total","missing_variant","ambiguous_variant","missing_offer","ambiguous_offer","evidence_not_unique","exact_chain_candidates"))
+  if history["total"]!=baseline or sum(v for k,v in history.items() if k!="total")!=baseline:
+   raise RuntimeError("REFRESH_PLAN_COUNTS_INVALID")
+ return {"mode":"READ_ONLY_REFRESH_PLAN","merchant":merchant,"feed":feed,"baselineCount":baseline,"counts":c,"historicalIdentityAudit":history,"catalogWrites":0,"published":0}
 def execute(action,args):
+ if action=="DIAGNOSTICAR_FEEDS_AWIN":
+  return "AWIN last private audit: "+json.dumps(read_awin_report(args["merchant"]),ensure_ascii=False)
+ if action=="PLANEJAR_ATUALIZACAO_AWIN":
+  container,_,port,database,_,_,_,_=catalog_database()
+  if container!="beupfree-catalog-pg17-audit" or port!="5436" or database!="uppulse_catalog":
+   raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
+  directory=monitor_directory()
+  path=snapshot(args["commit"],HOMOLOG_BRANCH)
+  try:
+   validate(path,"basic")
+   env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE")}
+   env.update({"AWIN_CURATOR_DATABASE_URL":db_url(),"PGOPTIONS":"-c default_transaction_read_only=on","UPPULSE_AWIN_MONITOR_DIRECTORY":str(directory),"UPPULSE_DISABLE_EXTERNAL_JOBS":"true","RESEARCH_PAID_ENABLED":"false"})
+   result=subprocess.run(["node","--import","tsx","scripts/awin-refresh-plan.ts","--read-only","--merchant="+args["merchant"],"--feed="+args["feed"]],cwd=path,env=env,capture_output=True,text=True,timeout=1800)
+   if result.returncode:raise RuntimeError("AWIN_REFRESH_PLAN_BLOCKED")
+   try:data=json.loads(result.stdout)
+   except ValueError:raise RuntimeError("AWIN_REFRESH_PLAN_NOT_JSON")
+   return "AWIN refresh plan: "+json.dumps(safe_refresh_plan(data,args["merchant"],args["feed"]),ensure_ascii=False)
+  finally:shutil.rmtree(path,ignore_errors=True)
  if action=="AUDITAR_FEEDS_AWIN":
   # Explicit owner request, immutable homologation snapshot, no write access to DB.
   # Never accept URL, credentials, command or directory from an issue.
@@ -251,15 +339,7 @@ def execute(action,args):
    result=subprocess.run(["node","--import","tsx","scripts/awin-feed-monitor.ts"],cwd=path,env=env,capture_output=True,text=True,timeout=5400)
    try:data=json.loads(result.stdout)
    except ValueError:raise RuntimeError("AWIN_MONITOR_FAILED")
-   if data.get("mode")!="ACQUISITION_AND_AUDIT_ONLY" or data.get("catalogWrites")!=0 or data.get("published")!=0:
-    raise RuntimeError("AWIN_MONITOR_RESULT_UNSAFE")
-   summary=[]
-   for row in data.get("results",[]):
-    if row.get("merchant")!=args["merchant"] or not re.fullmatch(r"\d{2,12}",str(row.get("feed",""))) or row.get("state") not in {"AUDITED_PENDING_RECONCILIATION","UNCHANGED_PENDING_RECONCILIATION","DEFERRED_BATCH_LIMIT","BLOCKED_DOWNLOAD_OR_AUDIT"} or type(row.get("records")) is not int:
-     raise RuntimeError("AWIN_MONITOR_RESULT_INVALID")
-    summary.append({k:row[k] for k in ("merchant","feed","state","records")})
-   if len(summary)>100:raise RuntimeError("AWIN_MONITOR_TOO_MANY_FEEDS")
-   if not summary:raise RuntimeError("AWIN_NO_MATCHING_ACTIVE_FEEDS")
+   summary=safe_awin_results(data,args["merchant"],strict=True)
    # Summarize failure as a controlled diagnostic, never report raw CSV/URLs.
    report_data={"status":"AUDIT_COMPLETE" if result.returncode==0 else "AUDIT_BLOCKED_OR_PARTIAL","results":summary,"catalogWrites":0,"published":0}
    return "AWIN acquisition audit: "+json.dumps(report_data,ensure_ascii=False)[:2500]
@@ -440,7 +520,7 @@ def cycle():
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN"}:continue
   mark(n)
   try:
    args=parse(action,item.get("body") or "")
