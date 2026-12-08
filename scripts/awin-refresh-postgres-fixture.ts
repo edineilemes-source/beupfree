@@ -65,7 +65,7 @@ async function main(){
  const snapshot=async()=>JSON.stringify((await db.query("SELECT (SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM offers o) offers,(SELECT jsonb_agg(to_jsonb(e) ORDER BY id) FROM offer_promotion_evidence e) evidence,(SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM catalog_search_products c) projection")).rows[0]);
  const before=await snapshot();
  const rehearsal=await rehearseCommercialPrice(db,"feed",candidate);
- assert.deepEqual(rehearsal,{mode:"SYNTHETIC_PRICE_ROLLBACK_REHEARSAL",offers:1,evidence:1,projection:1,committed:false});
+ assert.deepEqual(rehearsal,{mode:"SYNTHETIC_PRICE_ROLLBACK_REHEARSAL",offers:1,evidence:1,projection:1,representativeChanged:false,committed:false});
  assert.equal(await snapshot(),before);
  await assert.rejects(rehearseCommercialPrice(db,"feed",candidate,true),/INJECTED_FAILURE/);
  assert.equal(await snapshot(),before);
@@ -74,8 +74,20 @@ async function main(){
  assert.equal(await snapshot(),before);
  await db.query("INSERT INTO offers(id,variant_id,product_id,provider_id,merchant_id,external_id,current_price,currency) VALUES('additional','variant1','product1','awin','merchant','other-aw',80,'BRL')");
  const multi=await snapshot();
- await assert.rejects(rehearseCommercialPrice(db,"feed",candidate),/PROJECTION_SCOPE/);
+ await assert.rejects(rehearseCommercialPrice(db,"feed",candidate),/GROUP_SCOPE/);
  assert.equal(await snapshot(),multi);
+ await db.query("INSERT INTO product_variants VALUES('variantAdditional','awin','merchant','sku-extra','other-aw','product1'); UPDATE offers SET variant_id='variantAdditional',current_price=120,in_stock=true,is_for_sale=true WHERE id='additional'; INSERT INTO offer_promotion_evidence(id,offer_id,feed_id,current_price,old_price,discount_percent,promotion_status) VALUES('eExtra','additional','feed',120,120,0,'REGULAR_PRICE');");
+ const multiReady=await snapshot();
+ assert.equal((await rehearseCommercialPrice(db,"feed",{...candidate,next:price(130)})).representativeChanged,true);
+ assert.equal(await snapshot(),multiReady);
+ assert.equal((await rehearseCommercialPrice(db,"feed",promo)).representativeChanged,false);
+ assert.equal(await snapshot(),multiReady);
+ await db.query("INSERT INTO commerce_raw_feed_items VALUES('rawExtra','awin','merchant','feed','other-aw','sku-extra')");
+ const nonRepresentative={awId:"other-aw",merchantSku:"sku-extra",previous:price(120),next:evaluateCommercialPrice({currentPrice:90,previousPrice:120,currency:"BRL"}),available:true};
+ assert.equal((await rehearseCommercialPrice(db,"feed",nonRepresentative)).representativeChanged,true);
+ assert.equal(await snapshot(),multiReady);
+ await assert.rejects(rehearseCommercialPrice(db,"feed",nonRepresentative,true),/INJECTED_FAILURE/);
+ assert.equal(await snapshot(),multiReady);
  console.log("COMMERCIAL_PRICE_REHEARSAL_ROLLBACK_OK");
  }finally{await db.query("ROLLBACK");}
  }finally{db.release();}

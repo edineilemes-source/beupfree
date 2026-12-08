@@ -7,6 +7,7 @@ on:
       - server/integrations/awin/refreshIdentityAudit.ts
       - server/integrations/awin/refreshCommercialAudit.ts
       - server/integrations/awin/refreshPriceRehearsal.ts
+      - server/catalogSearchProjection/builder.ts
       - server/integrations/awin/operationalCatalog.ts
       - .github/workflows/uppulse-refresh-postgres-fixture.yml
   workflow_dispatch:
