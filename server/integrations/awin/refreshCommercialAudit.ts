@@ -36,7 +36,7 @@ export async function auditCommercialRefreshCandidates(db:Queryable,feedId:strin
    SELECT * FROM jsonb_to_recordset($2::jsonb) AS c(aw_id text,sku text,previous_current numeric,previous_old numeric,previous_discount numeric,previous_status text)
   ), checked AS (
    SELECT CASE
-    WHEN f.id IS NULL OR r.n<>1 OR r.feed_id<>f.id OR v.n<>1 OR o.n<>1 OR e.n<>1 OR e.feed_id<>f.id THEN 'chain_review'
+    WHEN f.id IS NULL OR r.n<>1 OR r.feed_id IS DISTINCT FROM f.id OR v.n<>1 OR o.n<>1 OR e.n<>1 OR e.feed_id IS DISTINCT FROM f.id THEN 'chain_review'
     WHEN NOT coalesce(o.currency='BRL' AND o.current_price=c.previous_current AND e.current_price=c.previous_current
       AND e.old_price=c.previous_old AND e.discount_percent=c.previous_discount AND e.status=c.previous_status,false) THEN 'baseline_mismatch'
     ELSE 'ready' END disposition
