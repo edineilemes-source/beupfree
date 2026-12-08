@@ -1,0 +1,59 @@
+name: UpPulse candidate dependency repair (isolated)
+on:
+  push:
+    branches: [security/uppulse-runtime-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UPPULSE_DISABLE_EXTERNAL_JOBS: "true"
+      RESEARCH_PAID_ENABLED: "false"
+      RESEARCH_POSTGRES_HOMOLOGATED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Repair compatible dependencies in temporary runner
+        run: |
+          cp package-lock.json "$RUNNER_TEMP/uppulse-original-lock.json"
+          npm audit fix --package-lock-only --ignore-scripts --omit=dev --no-fund || true
+          git diff --stat
+          git diff --exit-code -- package.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const old=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/uppulse-original-lock.json','utf8'));
+          const next=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          const changes=[];
+          for(const path of new Set([...Object.keys(old.packages),...Object.keys(next.packages)])){
+            if(JSON.stringify(old.packages[path])!==JSON.stringify(next.packages[path])) changes.push({path,from:old.packages[path]?.version??null,to:next.packages[path]?.version??null});
+          }
+          console.log('COMPATIBLE_LOCK_CHANGES '+JSON.stringify(changes));
+          const a=structuredClone(old),b=structuredClone(next);delete a.packages;delete b.packages;
+          if(JSON.stringify(a)!==JSON.stringify(b))throw Error('Unexpected lockfile top-level changes');
+          JS
+      - name: Install candidate from lock
+        run: npm ci
+      - name: TypeScript
+        run: npm run check
+      - name: Full unit tests
+        run: npm run test:unit
+      - name: Public catalog policy
+        run: npm run test:public-catalog
+      - name: Build
+        run: npm run build
+      - name: Runtime audit remaining
+        run: npm audit --omit=dev --audit-level=high
+      - name: Preserve candidate lockfile and manifest for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatible-runtime-candidate
+          path: |
+            package.json
+            package-lock.json
+          retention-days: 7
