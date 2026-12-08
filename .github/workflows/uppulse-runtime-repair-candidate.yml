@@ -38,10 +38,27 @@ jobs:
           JS
       - name: Targeted ORM and validation upgrades in isolated runner
         run: |
-          npm install --package-lock-only --ignore-scripts --save-exact drizzle-orm@0.45.4 zod@4.6.7 drizzle-zod@0.8.3 @hookform/resolvers@5.2.2 zod-validation-error@4.0.2 express@4
+          npm install --package-lock-only --ignore-scripts --save-exact drizzle-orm@0.45.4 zod@4.6.7 drizzle-zod@0.8.3 @hookform/resolvers@5.2.2 zod-validation-error@4.0.2 express@4.22.3
           npm audit fix --package-lock-only --ignore-scripts --omit=dev --no-fund || true
           git diff --stat
           git diff -- package.json
+      - name: Export reviewable lockfile changes (no repository writes)
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const old=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/uppulse-original-lock.json','utf8'));
+          const next=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          const a=structuredClone(old),b=structuredClone(next);delete a.packages;delete b.packages;
+          if(JSON.stringify(a)!==JSON.stringify(b))throw Error('Unexpected lockfile top-level changes');
+          for(const key of new Set([...Object.keys(old.packages),...Object.keys(next.packages)])){
+            if(JSON.stringify(old.packages[key])!==JSON.stringify(next.packages[key])){
+              const row=JSON.stringify([key,next.packages[key]??null]);
+              if(/(?:https?:\/\/[^/"\s]+@|_authToken|password)/i.test(row))throw Error('Unexpected private dependency data');
+              console.log('UPPULSE_LOCK_ENTRY '+row);
+            }
+          }
+          console.log('UPPULSE_MANIFEST '+JSON.stringify(JSON.parse(fs.readFileSync('package.json','utf8'))));
+          JS
       - name: Install candidate from lock
         run: npm ci
       - name: TypeScript
