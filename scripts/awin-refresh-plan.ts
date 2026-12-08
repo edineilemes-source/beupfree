@@ -8,6 +8,7 @@ import {PassThrough,Transform} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {parseAwinCsv} from "../server/integrations/awin/csv";
 import {planAwinRefresh} from "../server/integrations/awin/refreshPlan";
+import {auditStoredRefreshIdentities} from "../server/integrations/awin/refreshIdentityAudit";
 import {V3_ADMISSION_VERSION} from "../server/integrations/awin/compilerV3Admission";
 import {COMPILER_V3_VERSION} from "../shared/product-knowledge/compilerV3";
 const args=process.argv.slice(2),arg=(name:string)=>args.find(x=>x.startsWith(name+"="))?.slice(name.length+1);
@@ -34,6 +35,7 @@ async function main(){
    const source=await db.query("SELECT f.id FROM commerce_feeds f JOIN commerce_merchants m ON m.id=f.merchant_id JOIN commerce_providers p ON p.id=f.provider_id WHERE m.external_merchant_id=$1 AND f.external_feed_id=$2 AND p.code='awin'",[merchant,feed]);
    if(source.rows.length>1)throw Error("REFRESH_SOURCE_AMBIGUOUS");
    const id=source.rows[0]?.id;
+   const historicalIdentityAudit=id?await auditStoredRefreshIdentities(db,id):null;
    async function* baseline(){
     if(!id)return;
     let last="";
@@ -64,7 +66,7 @@ async function main(){
    const result=await planAwinRefresh({merchant,feed,count:s.count},baseline(),incoming());
    if(!verified)throw Error("REFRESH_HASH_NOT_VERIFIED");
    await db.query("ROLLBACK");
-   console.log(JSON.stringify({...result,sha256:s.sha256,storedFeedExists:Boolean(id)},null,2));
+   console.log(JSON.stringify({...result,sha256:s.sha256,storedFeedExists:Boolean(id),historicalIdentityAudit},null,2));
   }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
  }finally{await pool.end();}
 }
