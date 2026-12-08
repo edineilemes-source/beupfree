@@ -4,6 +4,7 @@ import pg from "pg";
 import {auditStoredRefreshIdentities} from "../server/integrations/awin/refreshIdentityAudit";
 import {auditCommercialRefreshCandidates} from "../server/integrations/awin/refreshCommercialAudit";
 import {evaluateCommercialPrice} from "../server/integrations/awin/operationalCatalog";
+import {rehearseCommercialPrice} from "../server/integrations/awin/refreshPriceRehearsal";
 async function main(){
  const url=process.env.UPPULSE_REFRESH_FIXTURE_DATABASE_URL;
  if(process.env.GITHUB_ACTIONS!=="true"||!url)throw Error("FIXTURE_CI_ONLY");
@@ -59,6 +60,23 @@ async function main(){
  const missingFeed=await auditCommercialRefreshCandidates(db,"feed",[candidate]);
  assert.equal(missingFeed.counts.chainReview,1);
  console.log("COMMERCIAL_PREFLIGHT_POSTGRES17_OK",JSON.stringify(ok));
+ await db.query("ROLLBACK");
+ await db.query("UPDATE offer_promotion_evidence SET feed_id='feed' WHERE id='e1'; ALTER TABLE offers ADD COLUMN original_price numeric, ADD COLUMN discount_percent integer, ADD COLUMN savings_percent numeric, ADD COLUMN saving numeric, ADD COLUMN in_stock boolean, ADD COLUMN is_for_sale boolean; UPDATE offers SET in_stock=true,is_for_sale=true WHERE id='offer1'; ALTER TABLE offer_promotion_evidence ADD COLUMN promotion_evidence_type text; CREATE TEMP TABLE catalog_search_products(id varchar PRIMARY KEY,product_id varchar,merchant_id varchar,provider_id varchar,representative_offer_id varchar,current_price numeric,previous_price numeric,discount_percent numeric,promotion_status text,available boolean,CHECK(current_price>0 AND previous_price>=current_price),CHECK((promotion_status='REGULAR_PRICE' AND previous_price=current_price AND discount_percent=0) OR (promotion_status='PROMOTION_CONFIRMED' AND previous_price>current_price AND discount_percent>0))); INSERT INTO catalog_search_products VALUES('projection1','product1','merchant','awin','offer1',100,100,0,'REGULAR_PRICE',true),('otherprojection','otherproduct','othermerchant','awin','wrongproduct',200,200,0,'REGULAR_PRICE',true);");
+ const snapshot=async()=>JSON.stringify((await db.query("SELECT (SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM offers o) offers,(SELECT jsonb_agg(to_jsonb(e) ORDER BY id) FROM offer_promotion_evidence e) evidence,(SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM catalog_search_products c) projection")).rows[0]);
+ const before=await snapshot();
+ const rehearsal=await rehearseCommercialPrice(db,"feed",candidate);
+ assert.deepEqual(rehearsal,{mode:"SYNTHETIC_PRICE_ROLLBACK_REHEARSAL",offers:1,evidence:1,projection:1,committed:false});
+ assert.equal(await snapshot(),before);
+ await assert.rejects(rehearseCommercialPrice(db,"feed",candidate,true),/INJECTED_FAILURE/);
+ assert.equal(await snapshot(),before);
+ const promo={...candidate,next:evaluateCommercialPrice({currentPrice:75,previousPrice:100,currency:"BRL"})};
+ await rehearseCommercialPrice(db,"feed",promo);
+ assert.equal(await snapshot(),before);
+ await db.query("INSERT INTO offers(id,variant_id,product_id,provider_id,merchant_id,external_id,current_price,currency) VALUES('additional','variant1','product1','awin','merchant','other-aw',80,'BRL')");
+ const multi=await snapshot();
+ await assert.rejects(rehearseCommercialPrice(db,"feed",candidate),/PROJECTION_SCOPE/);
+ assert.equal(await snapshot(),multi);
+ console.log("COMMERCIAL_PRICE_REHEARSAL_ROLLBACK_OK");
  }finally{await db.query("ROLLBACK");}
  }finally{db.release();}
  }finally{await pool.end();}
