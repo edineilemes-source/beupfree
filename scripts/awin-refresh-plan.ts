@@ -9,6 +9,7 @@ import {pipeline} from "node:stream/promises";
 import {parseAwinCsv} from "../server/integrations/awin/csv";
 import {planAwinRefresh} from "../server/integrations/awin/refreshPlan";
 import {auditStoredRefreshIdentities} from "../server/integrations/awin/refreshIdentityAudit";
+import {auditCommercialRefreshCandidates,type CommercialRefreshCandidate} from "../server/integrations/awin/refreshCommercialAudit";
 import {V3_ADMISSION_VERSION} from "../server/integrations/awin/compilerV3Admission";
 import {COMPILER_V3_VERSION} from "../shared/product-knowledge/compilerV3";
 const args=process.argv.slice(2),arg=(name:string)=>args.find(x=>x.startsWith(name+"="))?.slice(name.length+1);
@@ -63,10 +64,15 @@ async function main(){
      verified=true;
     }finally{if(!out.readableEnded)out.destroy();await done.catch(()=>{});}
    }
-   const result=await planAwinRefresh({merchant,feed,count:s.count},baseline(),incoming());
+   const candidates:CommercialRefreshCandidate[]=[];
+   const result=await planAwinRefresh({merchant,feed,count:s.count},baseline(),incoming(),candidate=>{
+    if(candidates.length>=10_000)throw Error("REFRESH_COMMERCIAL_CANDIDATE_LIMIT");
+    candidates.push(candidate);
+   });
    if(!verified)throw Error("REFRESH_HASH_NOT_VERIFIED");
+   const commercialPreflight=id?await auditCommercialRefreshCandidates(db,id,candidates):null;
    await db.query("ROLLBACK");
-   console.log(JSON.stringify({...result,sha256:s.sha256,storedFeedExists:Boolean(id),historicalIdentityAudit},null,2));
+   console.log(JSON.stringify({...result,sha256:s.sha256,storedFeedExists:Boolean(id),historicalIdentityAudit,commercialPreflight},null,2));
   }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
  }finally{await pool.end();}
 }

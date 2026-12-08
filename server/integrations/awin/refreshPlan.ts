@@ -6,15 +6,17 @@ import {normalizeAwinItem,isInvalidAwinItem} from "./normalize";
 import {assessAwinCompilerV3,V3_ADMISSION_VERSION} from "./compilerV3Admission";
 import type {AwinFeedItem,NormalizedAwinItem} from "./types";
 import {createHash} from "node:crypto";
+import {evaluateCommercialPrice,type CommercialPriceEvaluation} from "./operationalCatalog";
+import type {CommercialRefreshCandidate} from "./refreshCommercialAudit";
 
 export type RefreshSource={merchant:string;feed:string;count:number};
 export type BaselineRow={raw:Record<string,string>;identityHash?:string;contentHash?:string};
-type Identity={product:string;variant:string;offer:string;content:string;nonCommercial:string};
+type Identity={product:string;variant:string;offer:string;content:string;nonCommercial:string;price:CommercialPriceEvaluation};
 const commercialFields=new Set(["search_price","store_price","product_price_old","rrp_price","base_price","saving","savings_percent","in_stock","is_for_sale","stock_quantity","stock_status","last_updated","valid_from","valid_to","web_offer"]);
 const digest=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
 function identity(item:NormalizedAwinItem):Identity{
  const entries=Object.entries(item.raw.payload).filter(([k])=>!/(?:api.?key|access.?token|password|secret|feed.?url)/i.test(k)).sort(([a],[b])=>a.localeCompare(b));
- return {product:item.productKey,variant:item.variantKey,offer:item.offerKey,content:digest(entries),nonCommercial:digest(entries.filter(([k])=>!commercialFields.has(k)))};
+ return {product:item.productKey,variant:item.variantKey,offer:item.offerKey,content:digest(entries),nonCommercial:digest(entries.filter(([k])=>!commercialFields.has(k))),price:evaluateCommercialPrice({currentPrice:item.offer.currentPrice,previousPrice:item.offer.prices.old,discountPercent:item.offer.prices.savingsPercent,currency:item.offer.currency})};
 }
 function normalize(row:AwinFeedItem,source:RefreshSource){
  if(row.raw.merchant_id?.trim()!==source.merchant||row.raw.data_feed_id?.trim()!==source.feed)throw Error("REFRESH_SOURCE_MISMATCH");
@@ -22,7 +24,7 @@ function normalize(row:AwinFeedItem,source:RefreshSource){
  if(isInvalidAwinItem(item)||!(item.raw.awProductId||item.raw.merchantProductId))throw Error("REFRESH_INVALID_ROW");
  return item;
 }
-export async function planAwinRefresh(source:RefreshSource,baseline:AsyncIterable<BaselineRow>|Iterable<BaselineRow>,incoming:AsyncIterable<AwinFeedItem>|Iterable<AwinFeedItem>){
+export async function planAwinRefresh(source:RefreshSource,baseline:AsyncIterable<BaselineRow>|Iterable<BaselineRow>,incoming:AsyncIterable<AwinFeedItem>|Iterable<AwinFeedItem>,onCommercialCandidate?:(candidate:CommercialRefreshCandidate)=>void){
  if(!/^\d{2,12}$/.test(source.merchant)||!/^\d{2,12}$/.test(source.feed)||!Number.isSafeInteger(source.count)||source.count<1||source.count>2_000_000)throw Error("REFRESH_EXPECTED_SOURCE_REQUIRED");
  const previous=new Map<string,Identity>();
  const previousOffers=new Set<string>();
@@ -51,7 +53,10 @@ export async function planAwinRefresh(source:RefreshSource,baseline:AsyncIterabl
    if(old.content===next.content)counts.unchangedExcludedOrReview++;else counts.existingNoLongerEligible++;
   }else if(old.product!==next.product||old.variant!==next.variant||old.offer!==next.offer)counts.identityChangeReview++;
   else if(old.content===next.content)counts.unchangedEligible++;
-  else if(old.nonCommercial===next.nonCommercial)counts.commercialChangeCandidate++;
+  else if(old.nonCommercial===next.nonCommercial){
+   counts.commercialChangeCandidate++;
+   onCommercialCandidate?.({awId:item.raw.awProductId??"",merchantSku:item.raw.merchantProductId??"",previous:old.price,next:a.price,available:item.offer.availability.inStock===true&&item.offer.availability.isForSale!==false});
+  }
   else counts.metadataChangeCandidate++;
  }
  if(counts.inspected!==source.count)throw Error("REFRESH_COUNT_MISMATCH");
