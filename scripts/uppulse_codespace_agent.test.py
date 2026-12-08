@@ -235,4 +235,30 @@ class AwinRefreshBridgeContract(unittest.TestCase):
   with self.assertRaisesRegex(RuntimeError,"REFRESH_PLAN_COUNTS_INVALID"):
    bridge.safe_refresh_plan(data,"17697","53075")
 
+class IncrementalReadOnlyV143(unittest.TestCase):
+ def test_presence_action_strict_scope(self):
+  body={"commit":"a"*40,"merchant":"17697"}
+  self.assertEqual(bridge.parse("PLANEJAR_PRESENCA_AWIN",json.dumps(body)),body)
+  for invalid in ({**body,"feed":"53075"},{**body,"merchant":"17698"},{**body,"command":"id"}):
+   with self.assertRaises(ValueError):bridge.parse("PLANEJAR_PRESENCA_AWIN",json.dumps(invalid))
+  with patch.object(bridge,"catalog_database",return_value=("wrong","127.0.0.1","5435","postgres","u","p",1,1)),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):bridge.execute("PLANEJAR_PRESENCA_AWIN",body)
+   snapshot.assert_not_called()
+ def test_presence_output_only_aggregate_and_closed_partition(self):
+  data={"mode":"MERCHANT_PRESENCE_READ_ONLY","merchant":"17697","complete":True,"automaticDeactivationAllowed":False,"catalogWrites":0,"published":0,"baselineCount":3,"feeds":[{"feed":f,"records":10,"secret":"DO_NOT_RETURN"} for f in ("53075","53089","53091")],"counts":{"presentSameFeed":1,"presentOtherFeed":1,"presentMultipleFeeds":0,"identifierConflict":0,"insufficientIdentity":0,"absentFromAllVerifiedFeeds":1},"secret":"DO_NOT_RETURN"}
+  result=bridge.safe_presence_plan(data,"17697")
+  self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
+  for invalid in ({**data,"catalogWrites":1},{**data,"automaticDeactivationAllowed":True},{**data,"baselineCount":4},{**data,"feeds":data["feeds"][:2]}):
+   with self.assertRaises(RuntimeError):bridge.safe_presence_plan(invalid,"17697")
+ def test_commercial_preflight_summary(self):
+  counts={"inspected":1,"newEligible":0,"newExcludedOrReview":0,"unchangedEligible":0,"unchangedExcludedOrReview":0,"commercialChangeCandidate":1,"metadataChangeCandidate":0,"identityChangeReview":0,"existingNoLongerEligible":0,"missingFromCompleteFeed":0,"unresolvedEligible":0}
+  pc={"sourceReview":0,"notPriceChange":0,"chainReview":0,"baselinePriceMismatch":0,"readyPriceChange":1}
+  pre={"mode":"COMMERCIAL_PRICE_PREFLIGHT_READ_ONLY","candidateCount":1,"counts":pc,"automaticWritesAllowed":False,"catalogWrites":0,"published":0,"secret":"DO_NOT_RETURN"}
+  data={"mode":"READ_ONLY_REFRESH_PLAN","complete":True,"catalogWrites":0,"published":0,"automaticDeactivationAllowed":False,"source":{"merchant":"17697","feed":"53075","count":1},"baselineCount":1,"counts":counts,"commercialPreflight":pre}
+  result=bridge.safe_refresh_plan(data,"17697","53075")
+  self.assertEqual(result["commercialPreflight"]["counts"],pc)
+  self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
+  for invalid in ({**pre,"candidateCount":2},{**pre,"catalogWrites":1},{**pre,"automaticWritesAllowed":True}):
+   with self.assertRaises(RuntimeError):bridge.safe_refresh_plan({**data,"commercialPreflight":invalid},"17697","53075")
+
 if __name__=="__main__":unittest.main()

@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.4.2"
+VERSION="1.4.3"
 AUDIT_BRANCH="feat/uppulse-conhecimento-auditoria-feeds-reais-20261130"
 PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
 HOMOLOG_BRANCH="homolog/uppulse-consolidado-20261201"
@@ -36,11 +36,12 @@ def parse(action,body):
   return {}
  try:d=json.loads(body)
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
- if action in {"DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN"}:
-  expected={"merchant"} if action=="DIAGNOSTICAR_FEEDS_AWIN" else {"commit","merchant","feed"}
+ if action in {"DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN"}:
+  expected={"merchant"} if action=="DIAGNOSTICAR_FEEDS_AWIN" else {"commit","merchant"} if action=="PLANEJAR_PRESENCA_AWIN" else {"commit","merchant","feed"}
   if not isinstance(d,dict) or set(d)!=expected:raise ValueError("BAD_PARAMETERS")
   for k in expected:
    if not isinstance(d[k],str) or not re.fullmatch(r"[0-9a-f]{40}" if k=="commit" else r"\d{2,12}",d[k]):raise ValueError("INVALID_REFRESH_SCOPE")
+  if action=="PLANEJAR_PRESENCA_AWIN" and d["merchant"]!="17697":raise ValueError("PRESENCE_MERCHANT_NOT_HOMOLOGATED")
   return d
  if action=="AUDITAR_FEEDS_AWIN":
   if not isinstance(d,dict) or set(d)!={"commit","merchant"}:raise ValueError("BAD_PARAMETERS")
@@ -288,11 +289,32 @@ def safe_refresh_plan(data,merchant,feed):
   history=counts(audit,("total","missing_variant","ambiguous_variant","missing_offer","ambiguous_offer","evidence_not_unique","exact_chain_candidates"))
   if history["total"]!=baseline or sum(v for k,v in history.items() if k!="total")!=baseline:
    raise RuntimeError("REFRESH_PLAN_COUNTS_INVALID")
- return {"mode":"READ_ONLY_REFRESH_PLAN","merchant":merchant,"feed":feed,"baselineCount":baseline,"counts":c,"historicalIdentityAudit":history,"catalogWrites":0,"published":0}
+ result={"mode":"READ_ONLY_REFRESH_PLAN","merchant":merchant,"feed":feed,"baselineCount":baseline,"counts":c,"historicalIdentityAudit":history,"catalogWrites":0,"published":0}
+ preflight=data.get("commercialPreflight")
+ if preflight is not None:
+  if not isinstance(preflight,dict) or preflight.get("mode")!="COMMERCIAL_PRICE_PREFLIGHT_READ_ONLY" or preflight.get("automaticWritesAllowed") is not False or preflight.get("catalogWrites")!=0 or preflight.get("published")!=0:
+   raise RuntimeError("COMMERCIAL_PREFLIGHT_UNSAFE")
+  pc=counts(preflight.get("counts"),("sourceReview","notPriceChange","chainReview","baselinePriceMismatch","readyPriceChange"))
+  nc=counts(preflight,("candidateCount",))["candidateCount"]
+  if nc!=c["commercialChangeCandidate"] or sum(pc.values())!=nc:raise RuntimeError("COMMERCIAL_PREFLIGHT_COUNTS_INVALID")
+  result["commercialPreflight"]={"candidateCount":nc,"counts":pc,"automaticWritesAllowed":False}
+ return result
+def safe_presence_plan(data,merchant):
+ if not isinstance(data,dict) or data.get("mode")!="MERCHANT_PRESENCE_READ_ONLY" or data.get("merchant")!=merchant or merchant!="17697" or data.get("complete") is not True or data.get("automaticDeactivationAllowed") is not False or data.get("catalogWrites")!=0 or data.get("published")!=0:
+  raise RuntimeError("PRESENCE_PLAN_UNSAFE")
+ feeds=data.get("feeds")
+ if not isinstance(feeds,list) or len(feeds)!=3 or any(not isinstance(f,dict) or not isinstance(f.get("feed"),str) or type(f.get("records")) is not int or not 1<=f["records"]<=2_000_000 for f in feeds) or {f["feed"] for f in feeds}!={"53075","53089","53091"}:
+  raise RuntimeError("PRESENCE_PLAN_FEEDS_INVALID")
+ keys=("presentSameFeed","presentOtherFeed","presentMultipleFeeds","identifierConflict","insufficientIdentity","absentFromAllVerifiedFeeds")
+ counts=data.get("counts")
+ baseline=data.get("baselineCount")
+ if type(baseline) is not int or not 0<=baseline<=2_000_000 or not isinstance(counts,dict) or any(type(counts.get(k)) is not int or not 0<=counts[k]<=baseline for k in keys) or sum(counts[k] for k in keys)!=baseline:
+  raise RuntimeError("PRESENCE_PLAN_COUNTS_INVALID")
+ return {"mode":"MERCHANT_PRESENCE_READ_ONLY","merchant":merchant,"feeds":[{"feed":f["feed"],"records":f["records"]} for f in feeds],"baselineCount":baseline,"counts":{k:counts[k] for k in keys},"automaticDeactivationAllowed":False,"catalogWrites":0,"published":0}
 def execute(action,args):
  if action=="DIAGNOSTICAR_FEEDS_AWIN":
   return "AWIN last private audit: "+json.dumps(read_awin_report(args["merchant"]),ensure_ascii=False)
- if action=="PLANEJAR_ATUALIZACAO_AWIN":
+ if action in {"PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN"}:
   container,_,port,database,_,_,_,_=catalog_database()
   if container!="beupfree-catalog-pg17-audit" or port!="5436" or database!="uppulse_catalog":
    raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
@@ -302,10 +324,15 @@ def execute(action,args):
    validate(path,"basic")
    env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE")}
    env.update({"AWIN_CURATOR_DATABASE_URL":db_url(),"PGOPTIONS":"-c default_transaction_read_only=on","UPPULSE_AWIN_MONITOR_DIRECTORY":str(directory),"UPPULSE_DISABLE_EXTERNAL_JOBS":"true","RESEARCH_PAID_ENABLED":"false"})
-   result=subprocess.run(["node","--import","tsx","scripts/awin-refresh-plan.ts","--read-only","--merchant="+args["merchant"],"--feed="+args["feed"]],cwd=path,env=env,capture_output=True,text=True,timeout=1800)
+   presence=action=="PLANEJAR_PRESENCA_AWIN"
+   script="scripts/awin-merchant-presence.ts" if presence else "scripts/awin-refresh-plan.ts"
+   argv=["node","--import","tsx",script,"--read-only","--merchant="+args["merchant"]]
+   if not presence:argv.append("--feed="+args["feed"])
+   result=subprocess.run(argv,cwd=path,env=env,capture_output=True,text=True,timeout=1800)
    if result.returncode:raise RuntimeError("AWIN_REFRESH_PLAN_BLOCKED")
    try:data=json.loads(result.stdout)
    except ValueError:raise RuntimeError("AWIN_REFRESH_PLAN_NOT_JSON")
+   if presence:return "AWIN presence plan: "+json.dumps(safe_presence_plan(data,args["merchant"]),ensure_ascii=False)
    return "AWIN refresh plan: "+json.dumps(safe_refresh_plan(data,args["merchant"],args["feed"]),ensure_ascii=False)
   finally:shutil.rmtree(path,ignore_errors=True)
  if action=="AUDITAR_FEEDS_AWIN":
@@ -520,7 +547,7 @@ def cycle():
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN"}:continue
   mark(n)
   try:
    args=parse(action,item.get("body") or "")
