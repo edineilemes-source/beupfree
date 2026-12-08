@@ -12,6 +12,8 @@ import {V3_ADMISSION_VERSION} from "../server/integrations/awin/compilerV3Admiss
 import {COMPILER_V3_VERSION} from "../shared/product-knowledge/compilerV3";
 const args=process.argv.slice(2),arg=(name:string)=>args.find(x=>x.startsWith(name+"="))?.slice(name.length+1);
 const merchant=arg("--merchant")??"",directory=process.env.UPPULSE_AWIN_MONITOR_DIRECTORY??"";
+type ManifestSnapshot={merchant:string;feed:string;status:string;compiler:string;admission:string;invalid:number;count:number;sha256:string;filename:string};
+type CycleRow={merchant:string;feed:string;state:string;records:number};
 const feeds=["53075","53089","53091"]; // first homologated complete merchant: Dafiti
 async function privateFile(name:string,max:number){
  const path=join(directory,name),s=await lstat(path);
@@ -22,16 +24,17 @@ async function main(){
  if(!args.includes("--read-only")||merchant!=="17697"||!isAbsolute(directory)||!process.env.AWIN_CURATOR_DATABASE_URL)throw Error("PRESENCE_CONFIG_REQUIRED");
  const d=await lstat(directory);
  if(!d.isDirectory()||d.isSymbolicLink()||d.mode&0o077||d.uid!==process.getuid?.())throw Error("PRESENCE_PRIVATE_DIRECTORY_REQUIRED");
- const manifest=JSON.parse(await readFile(await privateFile("manifest.json",1024**2),"utf8"));
- const last=JSON.parse(await readFile(await privateFile("last-run.json",128*1024),"utf8"));
+ const manifest: {version:number;feeds?:Record<string,ManifestSnapshot|undefined>}=JSON.parse(await readFile(await privateFile("manifest.json",1024**2),"utf8"));
+ const last: {checkedAt:string;mode:string;catalogWrites:number;published:number;results:CycleRow[]}=JSON.parse(await readFile(await privateFile("last-run.json",128*1024),"utf8"));
  const checked=Date.parse(last.checkedAt);
  if(last.mode!=="ACQUISITION_AND_AUDIT_ONLY"||last.catalogWrites!==0||last.published!==0||!Number.isFinite(checked)||checked>Date.now()||Date.now()-checked>24*3600_000||!Array.isArray(last.results))throw Error("PRESENCE_CURRENT_COMPLETE_CYCLE_REQUIRED");
- const actual=last.results.filter((r:any)=>r.merchant===merchant);
- if(actual.length!==feeds.length||new Set(actual.map((r:any)=>r.feed)).size!==feeds.length||actual.some((r:any)=>!feeds.includes(r.feed)||!["AUDITED_PENDING_RECONCILIATION","UNCHANGED_PENDING_RECONCILIATION"].includes(r.state)))throw Error("PRESENCE_COMPLETE_FEED_SET_REQUIRED");
+ const actual=last.results.filter((r:CycleRow)=>r.merchant===merchant);
+ if(actual.length!==feeds.length||new Set(actual.map((r:CycleRow)=>r.feed)).size!==feeds.length||actual.some((r:CycleRow)=>!feeds.includes(r.feed)||!["AUDITED_PENDING_RECONCILIATION","UNCHANGED_PENDING_RECONCILIATION"].includes(r.state)))throw Error("PRESENCE_COMPLETE_FEED_SET_REQUIRED");
  const snapshots: {merchant:string;feed:string;count:number;sha256:string;path:string}[]=[];
  for(const feed of feeds){
-  const s=manifest.feeds?.[merchant+"-"+feed],row=actual.find((r:any)=>r.feed===feed);
-  if(manifest.version!==1||s?.merchant!==merchant||s.feed!==feed||s.status!=="AUDITED_PENDING_RECONCILIATION"||s.compiler!==COMPILER_V3_VERSION||s.admission!==V3_ADMISSION_VERSION||s.invalid!==0||!Number.isSafeInteger(s.count)||s.count<1||s.count>2_000_000||row.records!==s.count||! /^[a-f0-9]{64}$/.test(s.sha256)||s.filename!==merchant+"-"+feed+"-"+s.sha256+".csv.gz")throw Error("PRESENCE_SNAPSHOT_INVALID");
+  const s:ManifestSnapshot|undefined=manifest.feeds?.[merchant+"-"+feed];
+  const row:CycleRow|undefined=actual.find(r=>r.feed===feed);
+  if(manifest.version!==1||s?.merchant!==merchant||s.feed!==feed||s.status!=="AUDITED_PENDING_RECONCILIATION"||s.compiler!==COMPILER_V3_VERSION||s.admission!==V3_ADMISSION_VERSION||s.invalid!==0||!Number.isSafeInteger(s.count)||s.count<1||s.count>2_000_000||row?.records!==s.count||! /^[a-f0-9]{64}$/.test(s.sha256)||s.filename!==merchant+"-"+feed+"-"+s.sha256+".csv.gz")throw Error("PRESENCE_SNAPSHOT_INVALID");
   snapshots.push({merchant,feed,count:s.count,sha256:s.sha256,path:await privateFile(s.filename,1024**3)});
  }
  const pool=new pg.Pool({connectionString:process.env.AWIN_CURATOR_DATABASE_URL,max:1,connectionTimeoutMillis:10_000});
