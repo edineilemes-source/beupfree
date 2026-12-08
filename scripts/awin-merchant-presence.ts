@@ -28,7 +28,7 @@ async function main(){
  if(last.mode!=="ACQUISITION_AND_AUDIT_ONLY"||last.catalogWrites!==0||last.published!==0||!Number.isFinite(checked)||checked>Date.now()||Date.now()-checked>24*3600_000||!Array.isArray(last.results))throw Error("PRESENCE_CURRENT_COMPLETE_CYCLE_REQUIRED");
  const actual=last.results.filter((r:any)=>r.merchant===merchant);
  if(actual.length!==feeds.length||new Set(actual.map((r:any)=>r.feed)).size!==feeds.length||actual.some((r:any)=>!feeds.includes(r.feed)||!["AUDITED_PENDING_RECONCILIATION","UNCHANGED_PENDING_RECONCILIATION"].includes(r.state)))throw Error("PRESENCE_COMPLETE_FEED_SET_REQUIRED");
- const snapshots=[];
+ const snapshots: {merchant:string;feed:string;count:number;sha256:string;path:string}[]=[];
  for(const feed of feeds){
   const s=manifest.feeds?.[merchant+"-"+feed],row=actual.find((r:any)=>r.feed===feed);
   if(manifest.version!==1||s?.merchant!==merchant||s.feed!==feed||s.status!=="AUDITED_PENDING_RECONCILIATION"||s.compiler!==COMPILER_V3_VERSION||s.admission!==V3_ADMISSION_VERSION||s.invalid!==0||!Number.isSafeInteger(s.count)||s.count<1||s.count>2_000_000||row.records!==s.count||! /^[a-f0-9]{64}$/.test(s.sha256)||s.filename!==merchant+"-"+feed+"-"+s.sha256+".csv.gz")throw Error("PRESENCE_SNAPSHOT_INVALID");
