@@ -5,6 +5,8 @@ on:
     paths:
       - scripts/awin-refresh-postgres-fixture.ts
       - server/integrations/awin/refreshIdentityAudit.ts
+      - server/integrations/awin/refreshCommercialAudit.ts
+      - server/integrations/awin/operationalCatalog.ts
       - .github/workflows/uppulse-refresh-postgres-fixture.yml
   workflow_dispatch:
 permissions:

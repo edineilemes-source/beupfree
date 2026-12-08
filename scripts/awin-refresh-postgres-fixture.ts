@@ -53,6 +53,11 @@ async function main(){
  const same=await auditCommercialRefreshCandidates(db,"feed",[{...candidate,next:price(100)}]);
  assert.equal(same.counts.notPriceChange,1);
  assert.equal((await db.query("SELECT current_price::int p FROM offers WHERE id='offer1'")).rows[0].p,100);
+ await db.query("ROLLBACK");
+ await db.query("UPDATE offer_promotion_evidence SET feed_id=NULL WHERE id='e1'");
+ await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+ const missingFeed=await auditCommercialRefreshCandidates(db,"feed",[candidate]);
+ assert.equal(missingFeed.counts.chainReview,1);
  console.log("COMMERCIAL_PREFLIGHT_POSTGRES17_OK",JSON.stringify(ok));
  }finally{await db.query("ROLLBACK");}
  }finally{db.release();}
