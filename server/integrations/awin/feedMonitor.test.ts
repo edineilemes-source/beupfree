@@ -29,7 +29,7 @@ test("download once, preserve audited snapshot on failed update, no secret in re
   assert.ok(!first.includes("PRIVATE"));assert.ok(!JSON.stringify(a).includes("PRIVATE"));
   const b=await monitorAwinFeeds(config);assert.equal(downloads,1);assert.match(b.results[0].state,/UNCHANGED/);
   stamp="2026-12-08 12:00:00";count=2;
-  const c=await monitorAwinFeeds(config);assert.equal(c.results[0].state,"BLOCKED_DOWNLOAD_OR_AUDIT");assert.equal(await readFile(path,"utf8"),first);
+  const c=await monitorAwinFeeds(config);assert.equal(c.results[0].state,"BLOCKED_DOWNLOAD_OR_AUDIT");assert.equal(c.results[0].reason,"FEED_INCOMPLETE_OR_INVALID");assert.equal(await readFile(path,"utf8"),first);
  }finally{await rm(directory,{recursive:true,force:true});}
 });
 
@@ -43,5 +43,23 @@ test("plain CSV can be acquired; corrupt gzip is blocked without losing prior st
   const before=await readFile(join(directory,"manifest.json"),"utf8");
   stamp="2026-12-08 12:00:00";bad=true;
   const b=await monitorAwinFeeds(config);assert.equal(b.results[0].state,"BLOCKED_DOWNLOAD_OR_AUDIT");assert.equal(await readFile(join(directory,"manifest.json"),"utf8"),before);
+ }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+test("requests explicit full columns, gzip and comma; failure reports contain no secret",async()=>{
+ const directory=await mkdtemp(join(tmpdir(),"awin-monitor-"));
+ let observed=false;
+ const fetcher:typeof fetch=async input=>{
+  if(String(input).includes("feedList"))return new Response(header+row());
+  observed=true;
+  const url=new URL(String(input));
+  assert.equal(url.hostname,"productdata.awin.com");
+  for(const part of ["/language/pt/fid/56789/","merchant_id","data_feed_id","Fashion%3Asize","/format/csv/delimiter/%2C/compression/gzip/"])assert.ok(url.pathname.includes(part),part);
+  return new Response(null,{status:403});
+ };
+ try{
+  const result=await monitorAwinFeeds({directory,publisher:"12345",secret:"PRIVATE",allowed:new Set(["12345"]),fetcher});
+  assert.equal(observed,true);assert.equal(result.results[0].reason,"AWIN_HTTP_403");
+  assert.ok(!JSON.stringify(result).includes("PRIVATE"));
  }finally{await rm(directory,{recursive:true,force:true});}
 });
