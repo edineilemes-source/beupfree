@@ -58,3 +58,11 @@ test("consumer storefront does not expose technical homologation controls",()=>{
  assert.match(page,/preview37&&!findSelectedBrandFromField/);
  assert.match(source("client/src/App.tsx"),/import\.meta\.env\.DEV[^\n]+path="\/homologacao"/);
 });
+
+test("main storefront uses only operational catalog and no legacy collection/scheduler",()=>{
+ const routes=source("server/routes.ts");
+ assert.doesNotMatch(routes,/mercadoLivreService|runCollectJob|startScheduler|registerAdminCollectionsRoutes|ensureDefaultMarketplace/);
+ assert.match(routes,/operationalPublicCatalogHandler/);
+ assert.match(source("client/src/pages/CatalogV2.tsx"),/response\.catalogSource!=="operational"/);
+ assert.match(source("scripts/uppulse_codespace_agent.py"),/MAIN_BRANCH="main"/);
+});

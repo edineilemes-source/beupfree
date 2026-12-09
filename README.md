@@ -1,56 +1,30 @@
-# beupfree
-lojas de produtos esportivos
+# UpPulse
 
-## Desenvolvimento no GitHub Codespaces
+Catálogo comercial de calçados esportivos e inteligência de compra. **main é a fonte única de instalação e evolução após promoção da release.** Não usar branches de missões, protótipos ou checkout local como distribuição. Dados, feeds, dumps e segredos não pertencem ao Git.
 
-O PostgreSQL oficial é externo e acessado somente por `DATABASE_URL`. O
-deployment recomendado usa o Supabase Session Pooler; PostgreSQL local não é
-requisito. Na branch `codespace-working`, o ritual oficial é:
+## Estrutura
+- client/: vitrine React, busca, filtros, Organizador, favoritos e Ficha Inteligente.
+- server/: APIs, catálogo operacional, autenticação, curadoria e integração AWIN.
+- shared/: modelos, políticas de marca/esporte, compiladores e taxonomias.
+- scripts/: workers, ferramentas de administração e verificação; migrations/: evolução do schema.
+- docs/: contratos, configuração, implantação e estado operacional.
 
-```bash
-cd /workspaces/beupfree
-./start-codespace.sh
+## Build reproduzível
+Node.js 24 LTS, PostgreSQL persistente e credenciais de ambiente. Em clone limpo:
+```sh
+npm ci
+npm run check
+npm test
+npm run build
+npm start
 ```
+Configurar ambiente com .env.example, sem segredos em Git. Catálogo operacional aprovado, sem fallback de demonstração. PUBLIC_DEMO_MODE=true é um guard legado de superfície pública, não seleção de produtos simulados. Produção: docs/public/PRODUCTION-RELEASE.md. Configuração, schema e dados exigem provisionamento prévio; não apontar produção para Codespaces.
 
-O script resolve o diretório do projeto, valida branch, `.env` e o formato de
-`DATABASE_URL`, executa um teste real no PostgreSQL remoto, verifica conflitos
-na porta 5000, sobe o UpPulse e só informa que o ambiente está pronto depois de
-confirmar `LISTEN` em `0.0.0.0:5000` com `ss` e HTTP 200. Uma segunda execução
-não cria outra instância. O script nunca encerra um processo que não iniciou.
-Mantenha o terminal aberto; `Ctrl+C` encerra somente a instância iniciada por
-ele e libera a porta.
+## Preview main
+Ponte restrita 1.4.6: PREVIEW branch main, SHA completo e porta 5016, build real, PostgreSQL auditado read-only, sem coleta automática. 5015 preservada. Após validação HTTP/API: PORTS → 5016 → Open in Browser. Não expor publicamente. A ponte não é dependência do deploy comercial.
 
-Depois da mensagem de sucesso, abra **PORTS → 5000 → Open in Browser**. Essa
-validação cobre o serviço local; o túnel de Preview do Codespaces é uma camada
-separada.
+## Operação contínua
+Workers separados do site, pré-produção valida feeds e prepara diferenças, publicador promove lotes aprovados atomicamente. Atualização incremental completa ainda não homologada. Ver docs/arquitetura/UPPULSE_OPERACAO_CONTINUA.md e docs/ESTADO_OPERACIONAL.md.
 
-Para diagnóstico manual:
-
-```bash
-ss -ltnp | grep ':5000'
-curl -I http://localhost:5000
-```
-
-O comando curto `uppulse` pode ser avaliado futuramente. Esta configuração não
-altera o shell do usuário nem instala comandos globais.
-
-## Arquitetura de produção preparada
-
-```text
-GitHub main → Hostinger Node.js → DATABASE_URL → Supabase PostgreSQL
-```
-
-Esta etapa apenas documenta a arquitetura; não realiza deploy. Configure no
-ambiente da Hostinger, sem gravar valores reais no repositório:
-
-```text
-NODE_ENV=production
-PUBLIC_DEMO_MODE=true
-DATABASE_URL=<configurada no ambiente>
-SESSION_SECRET=<configurada no ambiente>
-PUBLIC_CONTACT_EMAIL=<configurada no ambiente>
-```
-
-O Supabase é usado exclusivamente como PostgreSQL gerenciado. Autenticação,
-sessões, storage, APIs, repositories, Drizzle e lógica de negócio permanecem na
-arquitetura atual da aplicação.
+## Histórico
+archive/uppulse-main-anterior-20261208 e archive/uppulse-pre-limpeza-20261208. Não restaurar integrações antigas no runtime. Testes ficam no repositório, não na vitrine.

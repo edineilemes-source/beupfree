@@ -1,11 +1,7 @@
 name: UpPulse production dependency security
 on:
   push:
-    branches: [homolog/uppulse-consolidado-20261201]
-    paths:
-      - package.json
-      - package-lock.json
-      - .github/workflows/uppulse-production-security.yml
+    branches: [homolog/uppulse-consolidado-20261201, release/uppulse-main-20261208, main]
   workflow_dispatch:
 permissions:
   contents: read

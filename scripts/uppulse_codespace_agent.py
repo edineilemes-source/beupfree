@@ -5,7 +5,8 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.4.5"
+VERSION="1.4.6"
+MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
 FAST_ACTIONS={"STATUS","DIAGNOSTICO","CATALOGO","PREVIEW","PARAR PREVIEW"}
@@ -14,7 +15,7 @@ PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
 HOMOLOG_BRANCH="homolog/uppulse-consolidado-20261201"
 REPO="edineilemes-source/beupfree"
 BRANCH="feat/uppulse-missao10-supercatalogo"
-PORTS={5011,5012,5013,5014,5015}
+PORTS={5011,5012,5013,5014,5015,5016}
 TESTS=["server/productIntelligence/customerKnowledge.test.ts","server/productIntelligence/technicalPresentation.test.ts","server/productIntelligence/technicalNormalization.test.ts","server/productIntelligence/reportReconciliation.test.ts"]
 PROFILES={"basic","unit","build","ui"}
 # Only named profiles; never accept an executable command from an issue.
@@ -74,7 +75,8 @@ def parse(action,body):
   selected=d["branch"]
   allowed=(
    (action=="PREVIEW" and d.get("port")==5015 and selected in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}) or
-   (action=="VALIDAR" and selected==HOMOLOG_BRANCH) or
+   (action=="PREVIEW" and d.get("port")==5016 and selected==MAIN_BRANCH) or
+   (action=="VALIDAR" and selected in {HOMOLOG_BRANCH,MAIN_BRANCH}) or
    (action=="AUDITAR_NOMES" and selected==HOMOLOG_BRANCH)
   )
   if not allowed:raise ValueError("PREVIEW_BRANCH_OR_PORT_NOT_ALLOWED")
@@ -82,7 +84,7 @@ def parse(action,body):
  if "port" in d and (type(d["port"]) is not int or d["port"] not in PORTS):raise ValueError("BAD_PORT")
  return d
 def snapshot(sha,branch=BRANCH):
- if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
+ if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH,HOMOLOG_BRANCH,MAIN_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
  # FETCH_HEAD is shared; only serialize the short Git metadata operation.
  with SNAPSHOT_LOCK:
   cmd(["git","fetch","--no-tags","origin",branch])
@@ -180,8 +182,9 @@ def db_url():
  container,address,port,database,username,password,_,_=catalog_database()
  return "postgresql://"+quote(username,safe="")+":"+quote(password,safe="")+"@"+address+":"+port+"/"+database
 def serve(sha,port,profile="basic",branch=BRANCH):
- if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:
-  if port!=5015:raise RuntimeError("PREVIEW_37_PORT_NOT_ALLOWED")
+ if port==5016 and branch!=MAIN_BRANCH:raise RuntimeError("MAIN_PREVIEW_BRANCH_REQUIRED")
+ if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH,MAIN_BRANCH}:
+  if port!=(5016 if branch==MAIN_BRANCH else 5015):raise RuntimeError("PREVIEW_37_PORT_NOT_ALLOWED")
   container,_,dbport,database,_,_,_,_=catalog_database()
   if container!="beupfree-catalog-pg17-audit" or dbport!="5436" or database!="uppulse_catalog":
    raise RuntimeError("PREVIEW_VERIFIED_CLONE_REQUIRED")
@@ -208,15 +211,23 @@ def serve(sha,port,profile="basic",branch=BRANCH):
   "UPPULSE_PREVIEW_SOURCE_SHA":sha})
  # The 37/21 proof is for consumer filters, never operational curation.
  # Force every DB session to be read-only and disable admin-test bypass.
- if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:
+ if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH,MAIN_BRANCH}:
   env["PGOPTIONS"]="-c default_transaction_read_only=on"
   env["UPPULSE_CURATOR_TEST_NO_AUTH"]="false"
   env["UPPULSE_CURATOR_AUTO_PUBLISH"]="false"
   env["UPPULSE_PREVIEW_BRAND_POLICY_ONLY"]="true"
   env["VITE_UPPULSE_37_PREVIEW"]="true"
+ if branch==MAIN_BRANCH:
+  env["PUBLIC_DEMO_MODE"]="true"
+  env["VITE_UPPULSE_37_PREVIEW"]="false"
+  env["UPPULSE_CATALOG_PREVIEW_ENABLED"]="false"
+  env["VITE_ORGANIZER_PREVIEW"]="false"
+  env["UPPULSE_PRODUCTION_RELEASE"]="false"
+  env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
+  cmd(["npm","run","build"],cwd=path,timeout=600,env=env)
  env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
  with (S/("preview-"+str(port)+".log")).open("a") as log:
-  proc=subprocess.Popen(["npm","run","dev"],cwd=path,env=env,
+  proc=subprocess.Popen(["npm","run","start" if branch==MAIN_BRANCH else "dev"],cwd=path,env=env,
    stdout=log,stderr=subprocess.STDOUT,stdin=subprocess.DEVNULL,start_new_session=True)
  stamp=process_stamp(proc.pid)
  (S/("preview-"+str(port)+".json")).write_text(json.dumps({"pid":proc.pid,"start":stamp,"commit":sha,"path":str(path)}))
@@ -234,6 +245,10 @@ def serve(sha,port,profile="basic",branch=BRANCH):
   browser_env["PLAYWRIGHT_EXTERNAL_SERVER"]="true"
   cmd(["npx","playwright","test","--config=playwright.mission11-ai.config.ts"],
    cwd=path,timeout=600,env=browser_env)
+ if branch==MAIN_BRANCH:
+  result=json.loads(cmd(["curl","-fsS","--max-time","20","http://127.0.0.1:"+str(port)+"/api/products?limit=1"],timeout=25))
+  facets=result.get("facets",{})
+  if result.get("catalogSource")!="operational" or result.get("demonstrative") is not False or result.get("selectedBrandPolicy") is not True or not result.get("products") or len(facets.get("brands",[]))!=37 or len(facets.get("modalidades",[]))!=21:raise RuntimeError("MAIN_PREVIEW_CATALOG_NOT_VERIFIED")
  return "Preview OK HTTP "+status+"; profile "+profile+" passed. Codespaces PORTS -> "+str(port)+" -> Open in Browser"
 def stop(port):
  d=own(port)
@@ -603,7 +618,7 @@ def cycle(fast=False):
   try:
    payload=json.loads(item.get("body") or "{}")
   except (TypeError,ValueError):payload={}
-  is_fast=action in FAST_ACTIONS and (action not in {"PREVIEW","PARAR PREVIEW"} or isinstance(payload,dict) and payload.get("port")==5015 and (action=="PARAR PREVIEW" or payload.get("branch") in {HOMOLOG_BRANCH,PREVIEW_37_BRANCH}))
+  is_fast=action in FAST_ACTIONS and (action not in {"PREVIEW","PARAR PREVIEW"} or isinstance(payload,dict) and payload.get("port") in {5015,5016} and (action=="PARAR PREVIEW" or payload.get("branch") in {HOMOLOG_BRANCH,PREVIEW_37_BRANCH,MAIN_BRANCH}))
   if is_fast!=fast or not mark(n):continue
   try:
    args=parse(action,item.get("body") or "")

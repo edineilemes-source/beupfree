@@ -3,9 +3,11 @@ on:
   push:
     branches:
       - homolog/uppulse-consolidado-20261201
+      - release/uppulse-main-20261208
+      - main
   pull_request:
     branches:
-      - feat/uppulse-missao10-supercatalogo
+      - main
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,3 +50,5 @@ jobs:
         run: npm run test:unit
       - name: Production build
         run: npm run build
+      - name: Verify no obsolete integration or prototype files in release
+        run: python3 scripts/verify-release-tree.py

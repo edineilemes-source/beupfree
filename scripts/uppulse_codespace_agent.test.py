@@ -43,7 +43,7 @@ class BridgeContract(unittest.TestCase):
     bridge.parse(action,'{"shell":"exit 0"}')
  def test_explicit_fixed_branch_and_allowed_ports(self):
   self.assertEqual(bridge.BRANCH,"feat/uppulse-missao10-supercatalogo")
-  self.assertEqual(bridge.PORTS,{5011,5012,5013,5014,5015})
+  self.assertEqual(bridge.PORTS,{5011,5012,5013,5014,5015,5016})
  def test_preview_37_is_branch_pinned_sha_and_only_port_5015(self):
   sha="b"*40
   correct={"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5015,"profile":"basic"}
@@ -294,4 +294,12 @@ class IndependentPreviewLane(unittest.TestCase):
    self.assertEqual([c.args[0] for c in execute.call_args_list],["ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW"])
    self.assertEqual([c.args[0] for c in mark.call_args_list],[1,3])
 
+class MainReleasePreview(unittest.TestCase):
+ def test_main_pinned_and_readonly_port(self):
+  payload={"commit":"a"*40,"branch":"main","port":5016,"profile":"basic"}
+  self.assertEqual(bridge.parse("PREVIEW",json.dumps(payload)),payload)
+  with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps({**payload,"port":5015}))
+  with self.assertRaises(RuntimeError):bridge.serve("a"*40,5016,branch=bridge.BRANCH)
+  with patch.object(bridge,"catalog_database",return_value=("wrong","127.0.0.1","5432","wrong","x","x",1,1)):
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):bridge.serve("a"*40,5016,branch="main")
 if __name__=="__main__":unittest.main()

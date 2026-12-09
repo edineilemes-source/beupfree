@@ -3,12 +3,12 @@
 # because GitHub repository access alone cannot run a terminal in Codespaces.
 set -Eeuo pipefail
 cd /workspaces/uppulse-homologacao/missao9/codigo
-ref="${UPPULSE_BRIDGE_SOURCE_REF:-origin/feat/uppulse-missao10-supercatalogo}"
+ref="${UPPULSE_BRIDGE_SOURCE_REF:-origin/main}"
 case "$ref" in
-  origin/feat/uppulse-missao10-supercatalogo|origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130|origin/feat/uppulse-37-marcas-21-esportes-20261130|origin/homolog/uppulse-consolidado-20261201) ;;
+  origin/feat/uppulse-missao10-supercatalogo|origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130|origin/feat/uppulse-37-marcas-21-esportes-20261130|origin/homolog/uppulse-consolidado-20261201|origin/main) ;;
   *) echo "BRIDGE_SOURCE_BRANCH_NOT_APPROVED";exit 2 ;;
 esac
-if [[ "$ref" == origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130 || "$ref" == origin/feat/uppulse-37-marcas-21-esportes-20261130 || "$ref" == origin/homolog/uppulse-consolidado-20261201 ]];then
+if [[ "$ref" == origin/main || "$ref" == origin/feat/uppulse-conhecimento-auditoria-feeds-reais-20261130 || "$ref" == origin/feat/uppulse-37-marcas-21-esportes-20261130 || "$ref" == origin/homolog/uppulse-consolidado-20261201 ]];then
   if [[ "$(git rev-parse "$ref" 2>/dev/null)" != "$(git rev-parse FETCH_HEAD 2>/dev/null)" ]];then
     echo "BRIDGE_SOURCE_SHA_MISMATCH";exit 2
   fi
@@ -110,7 +110,7 @@ if ! tail -20 "$state/bridge.log" | grep -q UPPULSE_BRIDGE_READY;then
  exit 2
 fi
 echo "UPPULSE_BRIDGE_READY: GitHub Issues queue active (after dependency preflight)"
-echo "Actions: STATUS, VALIDAR, PREVIEW (5011-5015), PARAR PREVIEW, INTEGRAR_AWIN, AUDITAR_NOMES, AUDITAR_WORKTREE, AUDITAR_FEEDS_AWIN, DIAGNOSTICAR_FEEDS_AWIN, PLANEJAR_ATUALIZACAO_AWIN, PLANEJAR_PRESENCA_AWIN (read-only catalog), ATUALIZAR_PRECOS_AWIN_CLONE (verified clone only)"
+echo "Actions: STATUS, VALIDAR, PREVIEW (5011-5016; main=5016), PARAR PREVIEW, INTEGRAR_AWIN, AUDITAR_NOMES, AUDITAR_WORKTREE, AUDITAR_FEEDS_AWIN, DIAGNOSTICAR_FEEDS_AWIN, PLANEJAR_ATUALIZACAO_AWIN, PLANEJAR_PRESENCA_AWIN (read-only catalog), ATUALIZAR_PRECOS_AWIN_CLONE (verified clone only)"
 echo "Catalog writes only through owner-authorized INTEGRAR_AWIN or ATUALIZAR_PRECOS_AWIN_CLONE on verified clone; no reset/checkout/commit/push"
 echo
 echo "Recovery installed on terminal attach; stopped Codespace still requires opening the workspace; postStart rebuild hook not yet verified"
