@@ -15,7 +15,7 @@ function qualified(p:CommercialPriceEvaluation){
  );
 }
 const compatibleOld=(p:CommercialPriceEvaluation)=>p.previousPrice??p.currentPrice;
-export async function auditCommercialRefreshCandidates(db:Queryable,feedId:string,candidates:CommercialRefreshCandidate[]){
+export async function auditCommercialRefreshCandidates(db:Queryable,feedId:string,candidates:CommercialRefreshCandidate[],requireRawReplay=false){
  if(!feedId.trim()||candidates.length>10_000)throw Error("COMMERCIAL_PREFLIGHT_SCOPE_INVALID");
  const counts={sourceReview:0,notPriceChange:0,chainReview:0,baselinePriceMismatch:0,readyPriceChange:0};
  const rows:{aw_id:string;sku:string;previous_current:number|null;previous_old:number|null;previous_discount:number;previous_status:string}[]=[];
@@ -30,6 +30,7 @@ export async function auditCommercialRefreshCandidates(db:Queryable,feedId:strin
   if(c.previous.currentPrice===c.next.currentPrice&&compatibleOld(c.previous)===compatibleOld(c.next)&&c.previous.discountPercent===c.next.discountPercent&&c.previous.status===c.next.status){
    counts.notPriceChange++;continue;
   }
+  if(requireRawReplay&&!c.rawPriceReplay){counts.sourceReview++;continue;}
   rows.push({aw_id:c.awId,sku:c.merchantSku,previous_current:c.previous.currentPrice,previous_old:compatibleOld(c.previous),previous_discount:c.previous.discountPercent,previous_status:c.previous.status});
  }
  if(rows.length){

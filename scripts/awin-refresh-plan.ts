@@ -70,7 +70,7 @@ async function main(){
     candidates.push(candidate);
    });
    if(!verified)throw Error("REFRESH_HASH_NOT_VERIFIED");
-   const commercialPreflight=id?await auditCommercialRefreshCandidates(db,id,candidates):null;
+   const commercialPreflight=id?await auditCommercialRefreshCandidates(db,id,candidates,true):null;
    await db.query("ROLLBACK");
    console.log(JSON.stringify({...result,sha256:s.sha256,storedFeedExists:Boolean(id),historicalIdentityAudit,commercialPreflight},null,2));
   }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
