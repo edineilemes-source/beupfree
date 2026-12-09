@@ -4,7 +4,7 @@ import pg from "pg";
 import {auditStoredRefreshIdentities} from "../server/integrations/awin/refreshIdentityAudit";
 import {auditCommercialRefreshCandidates} from "../server/integrations/awin/refreshCommercialAudit";
 import {evaluateCommercialPrice} from "../server/integrations/awin/operationalCatalog";
-import {rehearseCommercialPrice} from "../server/integrations/awin/refreshPriceRehearsal";
+import {rehearseCommercialPrice,applyClonePriceInTransaction} from "../server/integrations/awin/refreshPriceRehearsal";
 import {normalizeAwinItem,isInvalidAwinItem} from "../server/integrations/awin/normalize";
 import {nonPriceFingerprint,prepareRawPriceReplay} from "../server/integrations/awin/refreshPriceSource";
 async function main(){
@@ -112,6 +112,7 @@ async function main(){
  const staleRaw=await snapshot();
  await assert.rejects(rehearseCommercialPrice(db,"feed",bound),/STALE_BASELINE/);
  assert.equal(await snapshot(),staleRaw);
+ await assert.rejects(applyClonePriceInTransaction(db,"feed",bound,new Date().toISOString()),/PRICE_CLONE_SCOPE_REQUIRED/);
  console.log("COMMERCIAL_RAW_REPLAY_ROLLBACK_OK");
  console.log("COMMERCIAL_PRICE_REHEARSAL_ROLLBACK_OK");
  }finally{await db.query("ROLLBACK");}

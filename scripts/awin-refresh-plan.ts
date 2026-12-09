@@ -1,5 +1,6 @@
 import pg from "pg";
 import {createReadStream} from "node:fs";
+import {applyClonePriceInTransaction} from "../server/integrations/awin/refreshPriceRehearsal";
 import {readFile,stat} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {join,isAbsolute} from "node:path";
@@ -14,12 +15,24 @@ import {V3_ADMISSION_VERSION} from "../server/integrations/awin/compilerV3Admiss
 import {COMPILER_V3_VERSION} from "../shared/product-knowledge/compilerV3";
 const args=process.argv.slice(2),arg=(name:string)=>args.find(x=>x.startsWith(name+"="))?.slice(name.length+1);
 const merchant=arg("--merchant")??"",feed=arg("--feed")??"",directory=process.env.UPPULSE_AWIN_MONITOR_DIRECTORY??"";
+const apply=args.includes("--apply-to-audited-clone"),rehearsal=args.includes("--rehearse-audited-clone"),writing=apply||rehearsal;
 async function main(){
- if(!args.includes("--read-only")||!/^\d{2,12}$/.test(merchant)||!/^\d{2,12}$/.test(feed)||!isAbsolute(directory)||!process.env.AWIN_CURATOR_DATABASE_URL)throw Error("REFRESH_PLAN_CONFIG_REQUIRED");
+ if(Number(args.includes("--read-only"))+Number(apply)+Number(rehearsal)!==1||!/^\d{2,12}$/.test(merchant)||!/^\d{2,12}$/.test(feed)||!isAbsolute(directory)||!process.env.AWIN_CURATOR_DATABASE_URL)throw Error("REFRESH_PLAN_CONFIG_REQUIRED");
  if((await stat(directory)).mode&0o077)throw Error("REFRESH_PRIVATE_DIRECTORY_REQUIRED");
  const manifest=JSON.parse(await readFile(join(directory,"manifest.json"),"utf8"));
  const s=manifest.feeds?.[merchant+"-"+feed];
  if(manifest.version!==1||s?.merchant!==merchant||s.feed!==feed||s.status!=="AUDITED_PENDING_RECONCILIATION"||s.compiler!==COMPILER_V3_VERSION||s.admission!==V3_ADMISSION_VERSION||s.invalid!==0||!Number.isSafeInteger(s.count)||s.count<1||s.count>2_000_000||! /^[a-f0-9]{64}$/.test(s.sha256)||s.filename!==merchant+"-"+feed+"-"+s.sha256+".csv.gz")throw Error("REFRESH_SNAPSHOT_NOT_VALIDATED");
+ let observedAt="";
+ if(writing){
+  const u=new URL(process.env.AWIN_CURATOR_DATABASE_URL!);
+  if(u.hostname!=="127.0.0.1"||u.port!=="5436"||u.pathname!=="/uppulse_catalog"||u.username!=="postgres"||process.env.UPPULSE_PRICE_CLONE_APPROVAL!=="verified-clone-price-batch-v1")throw Error("PRICE_CLONE_CONFIG_REQUIRED");
+  const cycle=JSON.parse(await readFile(join(directory,"last-run.json"),"utf8"));
+  const matches=Array.isArray(cycle.results)?cycle.results.filter((r:any)=>r.merchant===merchant&&r.feed===feed):[];
+  if(cycle.mode!=="ACQUISITION_AND_AUDIT_ONLY"||cycle.catalogWrites!==0||cycle.published!==0||matches.length!==1||!["AUDITED_PENDING_RECONCILIATION","UNCHANGED_PENDING_RECONCILIATION"].includes(matches[0].state)||matches[0].records!==s.count||typeof cycle.checkedAt!=="string")throw Error("PRICE_CLONE_CYCLE_REQUIRED");
+  const checked=Date.parse(cycle.checkedAt),stamp=typeof s.stamp==="string"?Date.parse(s.stamp.replace(" ","T")+"Z"):NaN;
+  if(!Number.isFinite(checked)||!Number.isFinite(stamp)||Date.now()-checked>86400000||Date.now()-stamp>3*86400000||checked>Date.now()+300000||stamp>checked+300000)throw Error("PRICE_CLONE_SNAPSHOT_EXPIRED");
+  observedAt=cycle.checkedAt;
+ }
  const filename=join(directory,s.filename);
  if((await stat(filename)).size>1024**3)throw Error("REFRESH_FILE_LIMIT");
  const hash=createHash("sha256");
@@ -30,9 +43,10 @@ async function main(){
  try{
   const db=await pool.connect();
   try{
-   await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+   await db.query(writing?"BEGIN ISOLATION LEVEL SERIALIZABLE":"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+   if(writing){await db.query("SET LOCAL search_path=public,pg_catalog");await db.query("SET LOCAL lock_timeout='5s'");const lock=(await db.query("SELECT pg_try_advisory_xact_lock(86420317) acquired")).rows[0];if(!lock.acquired)throw Error("PRICE_CLONE_LOCKED");}
    await db.query("SET LOCAL statement_timeout='30s'");
-   if((await db.query("SHOW transaction_read_only")).rows[0]?.transaction_read_only!=="on")throw Error("REFRESH_READ_ONLY_REQUIRED");
+   if((await db.query("SHOW transaction_read_only")).rows[0]?.transaction_read_only!==(writing?"off":"on"))throw Error("REFRESH_READ_ONLY_REQUIRED");
    const source=await db.query("SELECT f.id FROM commerce_feeds f JOIN commerce_merchants m ON m.id=f.merchant_id JOIN commerce_providers p ON p.id=f.provider_id WHERE m.external_merchant_id=$1 AND f.external_feed_id=$2 AND p.code='awin'",[merchant,feed]);
    if(source.rows.length>1)throw Error("REFRESH_SOURCE_AMBIGUOUS");
    const id=source.rows[0]?.id;
@@ -71,9 +85,22 @@ async function main(){
    });
    if(!verified)throw Error("REFRESH_HASH_NOT_VERIFIED");
    const commercialPreflight=id?await auditCommercialRefreshCandidates(db,id,candidates,true):null;
+   if(writing){
+    const expected=Number(arg("--expected-prices"));
+    if(!id||!Number.isSafeInteger(expected)||expected<1||expected>10000||!commercialPreflight||commercialPreflight.counts.readyPriceChange!==expected||candidates.length!==expected)throw Error("PRICE_CLONE_EXPECTED_COUNT_MISMATCH");
+    let changed=0,representativeChanges=0;
+    for(const candidate of candidates){
+     const outcome=await applyClonePriceInTransaction(db,id,candidate,observedAt);
+     changed+=outcome.offers;if(outcome.representativeChanged)representativeChanges++;
+    }
+    if(changed!==expected)throw Error("PRICE_CLONE_BATCH_MISMATCH");
+    await db.query(apply?"COMMIT":"ROLLBACK");
+    console.log(JSON.stringify({mode:apply?"AUDITED_CLONE_PRICE_BATCH_APPLIED":"AUDITED_CLONE_PRICE_BATCH_ROLLED_BACK",merchant,feed,expected,changed,representativeChanges,committed:apply,catalogWrites:apply?changed:0,published:0}));
+    return;
+   }
    await db.query("ROLLBACK");
    console.log(JSON.stringify({...result,sha256:s.sha256,storedFeedExists:Boolean(id),historicalIdentityAudit,commercialPreflight},null,2));
   }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
  }finally{await pool.end();}
 }
-void main().catch(()=>{console.error("AWIN_REFRESH_PLAN_BLOCKED");process.exitCode=1;});
+void main().catch(error=>{const reason=error instanceof Error&&/^(?:PRICE_|REFRESH_)[A-Z0-9_]+$/.test(error.message)?error.message:"AWIN_REFRESH_PLAN_BLOCKED";console.error(reason);process.exitCode=1;});
