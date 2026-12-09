@@ -51,3 +51,10 @@ test("new 5015 preview remains read-only; production workflow/hostinger untouche
  assert.match(agent,/AUDITAR_WORKTREE/);
  assert.match(source("scripts/uppulse_bridge_install.sh"),/homolog\/uppulse-consolidado-20261201/);
 });
+
+test("consumer storefront does not expose technical homologation controls",()=>{
+ const page=source("client/src/pages/CatalogV2.tsx");
+ assert.doesNotMatch(page,/HOMOLOGAÇÃO 5015|TESTE COMPLETO: TODAS AS FUNÇÕES|homologacao-link/);
+ assert.match(page,/preview37&&!findSelectedBrandFromField/);
+ assert.match(source("client/src/App.tsx"),/import\.meta\.env\.DEV[^\n]+path="\/homologacao"/);
+});
