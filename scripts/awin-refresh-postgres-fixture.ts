@@ -7,6 +7,7 @@ import {evaluateCommercialPrice} from "../server/integrations/awin/operationalCa
 import {rehearseCommercialPrice,applyClonePriceInTransaction} from "../server/integrations/awin/refreshPriceRehearsal";
 import {normalizeAwinItem,isInvalidAwinItem} from "../server/integrations/awin/normalize";
 import {nonPriceFingerprint,prepareRawPriceReplay} from "../server/integrations/awin/refreshPriceSource";
+import {buildPreproductionPriceBatch,assertPreproductionScope} from "../server/integrations/awin/incrementalStaging";
 async function main(){
  const url=process.env.UPPULSE_REFRESH_FIXTURE_DATABASE_URL;
  if(process.env.GITHUB_ACTIONS!=="true"||!url)throw Error("FIXTURE_CI_ONLY");
@@ -115,6 +116,34 @@ async function main(){
  await assert.rejects(applyClonePriceInTransaction(db,"feed",bound,new Date().toISOString()),/PRICE_CLONE_SCOPE_REQUIRED/);
  console.log("COMMERCIAL_RAW_REPLAY_ROLLBACK_OK");
  console.log("COMMERCIAL_PRICE_REHEARSAL_ROLLBACK_OK");
+ const fp={feed:"56789",sha256:"a".repeat(64),observedAt:new Date().toISOString(),counts:{commercialChangeCandidate:1,newEligible:10},candidates:[bound],ready:1};
+ const stage=buildPreproductionPriceBatch("12345",[fp]);
+ assert.equal(stage.payload.status,"PRICE_READY");assert.equal(stage.payload.readyCount,1);
+ assert.equal(buildPreproductionPriceBatch("12345",[fp]).batchId,stage.batchId);
+ const rejected=buildPreproductionPriceBatch("12345",[fp,{...fp,feed:"56790"}]);
+ assert.equal(rejected.payload.status,"PRICE_REVIEW_REQUIRED");assert.equal(rejected.payload.readyCount,0);assert.ok(rejected.payload.feeds.every(x=>!x.candidates.length));
+ await assert.rejects(assertPreproductionScope(db),/STAGE_PREPRODUCTION_SCOPE_REQUIRED/);
+ // Synthetic concurrency test using permanent fixture-only rows in isolated CI DB.
+ // Reader continues to see prior committed catalog while the writer prepares a batch.
+ await db.query("CREATE TABLE public.fixture_live_catalog(id int PRIMARY KEY,price int NOT NULL CHECK(price>0)); INSERT INTO public.fixture_live_catalog VALUES(1,100),(2,200)");
+ const reader=new pg.Client({connectionString:url});await reader.connect();
+ try{
+  await reader.query("SET statement_timeout='1500ms'");
+  const prices=async()=> (await reader.query("SELECT price FROM public.fixture_live_catalog ORDER BY id")).rows.map(x=>x.price);
+  await db.query("BEGIN");
+  await db.query("UPDATE public.fixture_live_catalog SET price=90 WHERE id=1");
+  assert.deepEqual(await prices(),[100,200]);
+  await db.query("UPDATE public.fixture_live_catalog SET price=180 WHERE id=2");
+  assert.deepEqual(await prices(),[100,200]);
+  await db.query("COMMIT");
+  assert.deepEqual(await prices(),[90,180]);
+  await db.query("BEGIN");
+  await db.query("UPDATE public.fixture_live_catalog SET price=80 WHERE id=1");
+  assert.deepEqual(await prices(),[90,180]);
+  await db.query("ROLLBACK");
+  assert.deepEqual(await prices(),[90,180]);
+  console.log("ONLINE_READER_ATOMIC_VISIBILITY_FIXTURE_OK");
+ }finally{await db.query("ROLLBACK");await reader.end();}
  }finally{await db.query("ROLLBACK");}
  }finally{db.release();}
  }finally{await pool.end();}

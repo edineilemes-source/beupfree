@@ -32,3 +32,6 @@ PUBLIC_DEMO_MODE=true mantém bloqueios legados; as respostas do catálogo opera
 7. Só então aprovar publicação e DNS. Se falhar, interromper publicação sem trocar para produtos simulados nem disponibilizar preços expirados.
 
 Referências técnicas: https://www.hostinger.com/support/how-to-run-cron-jobs-for-node-js-websites-at-hostinger/ ; https://www.hostinger.com/support/hostinger-node-js-limits-for-web-and-cloud-plans/ ; https://www.hostinger.com/support/which-databases-and-data-tools-are-supported-at-hostinger/ ; https://help.awin.com/developers/docs/downloading-a-list-of-your-product-feeds
+
+## Regra superveniente de arquitetura
+A decisão de 08/12/2026 em docs/arquitetura/UPPULSE_OPERACAO_CONTINUA.md prevalece sobre o fluxo transitório de clone descrito acima. Separar pré-produção, produção, workers e web; backup online independente e promoção incremental atômica. Nenhuma parada de rotina comercial. Sem deploy ainda.

@@ -4,6 +4,9 @@ on:
     branches: [homolog/uppulse-consolidado-20261201]
     paths:
       - scripts/awin-refresh-postgres-fixture.ts
+      - scripts/awin-refresh-plan.ts
+      - server/integrations/awin/incrementalStaging.ts
+      - scripts/sql/uppulse-preproduction-price-stage.sql
       - server/integrations/awin/refreshIdentityAudit.ts
       - server/integrations/awin/refreshCommercialAudit.ts
       - server/integrations/awin/refreshPriceRehearsal.ts

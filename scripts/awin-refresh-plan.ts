@@ -1,6 +1,7 @@
 import pg from "pg";
 import {createReadStream} from "node:fs";
 import {applyClonePriceInTransaction} from "../server/integrations/awin/refreshPriceRehearsal";
+import {assertPreproductionScope,buildPreproductionPriceBatch,persistPreproductionPriceBatch} from "../server/integrations/awin/incrementalStaging";
 import {readFile,stat} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {join,isAbsolute} from "node:path";
@@ -15,7 +16,8 @@ import {V3_ADMISSION_VERSION} from "../server/integrations/awin/compilerV3Admiss
 import {COMPILER_V3_VERSION} from "../shared/product-knowledge/compilerV3";
 const args=process.argv.slice(2),arg=(name:string)=>args.find(x=>x.startsWith(name+"="))?.slice(name.length+1);
 const merchant=arg("--merchant")??"",singleFeed=arg("--feed")??"",directory=process.env.UPPULSE_AWIN_MONITOR_DIRECTORY??"";
-const apply=args.includes("--apply-to-audited-clone"),rehearsal=args.includes("--rehearse-audited-clone"),writing=apply||rehearsal;
+const apply=args.includes("--apply-to-audited-clone"),rehearsal=args.includes("--rehearse-audited-clone"),writing=apply||rehearsal,staging=args.includes("--stage-preproduction");
+const databaseUrl=staging?process.env.UPPULSE_PREPRODUCTION_DATABASE_URL:process.env.AWIN_CURATOR_DATABASE_URL;
 async function prepareFeed(db:pg.PoolClient,feed:string){
  const manifest=JSON.parse(await readFile(join(directory,"manifest.json"),"utf8"));
  const s=manifest.feeds?.[merchant+"-"+feed];
@@ -24,6 +26,8 @@ async function prepareFeed(db:pg.PoolClient,feed:string){
  if(writing){
   const u=new URL(process.env.AWIN_CURATOR_DATABASE_URL!);
   if(u.hostname!=="127.0.0.1"||u.port!=="5436"||u.pathname!=="/uppulse_catalog"||u.username!=="postgres"||process.env.UPPULSE_PRICE_CLONE_APPROVAL!=="verified-clone-price-batch-v1")throw Error("PRICE_CLONE_CONFIG_REQUIRED");
+ }
+ if(writing||staging){
   const cycle=JSON.parse(await readFile(join(directory,"last-run.json"),"utf8"));
   const matches=Array.isArray(cycle.results)?cycle.results.filter((r:any)=>r.merchant===merchant&&r.feed===feed):[];
   if(cycle.mode!=="ACQUISITION_AND_AUDIT_ONLY"||cycle.catalogWrites!==0||cycle.published!==0||matches.length!==1||!["AUDITED_PENDING_RECONCILIATION","UNCHANGED_PENDING_RECONCILIATION"].includes(matches[0].state)||matches[0].records!==s.count||typeof cycle.checkedAt!=="string")throw Error("PRICE_CLONE_CYCLE_REQUIRED");
@@ -79,17 +83,24 @@ async function prepareFeed(db:pg.PoolClient,feed:string){
 }
 async function main(){
  const rawBatch=arg("--feeds");
- if(Number(args.includes("--read-only"))+Number(apply)+Number(rehearsal)!==1||!/^\d{2,12}$/.test(merchant)||!isAbsolute(directory)||!process.env.AWIN_CURATOR_DATABASE_URL)throw Error("REFRESH_PLAN_CONFIG_REQUIRED");
+ if(Number(args.includes("--read-only"))+Number(apply)+Number(rehearsal)+Number(staging)!==1||!/^\d{2,12}$/.test(merchant)||!isAbsolute(directory)||!databaseUrl)throw Error("REFRESH_PLAN_CONFIG_REQUIRED");
  if((await stat(directory)).mode&0o077)throw Error("REFRESH_PRIVATE_DIRECTORY_REQUIRED");
- if(rawBatch!==undefined&&(!writing||singleFeed||arg("--expected-prices")!==undefined))throw Error("PRICE_BATCH_SCOPE_INVALID");
- const expectedByFeed:Record<string,number>=rawBatch!==undefined?JSON.parse(rawBatch):{[singleFeed]:writing?Number(arg("--expected-prices")):0};
+ if(rawBatch!==undefined&&(!(writing||staging)||singleFeed||arg("--expected-prices")!==undefined))throw Error("PRICE_BATCH_SCOPE_INVALID");
+ let expectedByFeed:Record<string,number>;
+ if(staging&&rawBatch!==undefined){
+  const list:unknown=JSON.parse(rawBatch);
+  if(!Array.isArray(list)||list.some(f=>typeof f!=="string"||!/^\d{2,12}$/.test(f))||new Set(list).size!==list.length)throw Error("STAGE_FEED_SCOPE");
+  expectedByFeed=Object.fromEntries(list.map(f=>[f,0]));
+ }else expectedByFeed=rawBatch!==undefined?JSON.parse(rawBatch):{[singleFeed]:writing?Number(arg("--expected-prices")):0};
  if(!expectedByFeed||typeof expectedByFeed!=="object"||Array.isArray(expectedByFeed))throw Error("PRICE_BATCH_SCOPE_INVALID");
  const feeds=Object.keys(expectedByFeed).sort();
  if(!feeds.length||feeds.length>3||feeds.some(f=>!/^\d{2,12}$/.test(f)||writing&&(!Number.isSafeInteger(expectedByFeed[f])||expectedByFeed[f]<1||expectedByFeed[f]>10000)))throw Error("PRICE_BATCH_SCOPE_INVALID");
- const pool=new pg.Pool({connectionString:process.env.AWIN_CURATOR_DATABASE_URL,max:1,connectionTimeoutMillis:10_000});
+ if(staging){const u=new URL(databaseUrl);if(u.pathname!=="/uppulse_preproduction"||u.username!=="uppulse_stage_writer"||databaseUrl===process.env.AWIN_CURATOR_DATABASE_URL)throw Error("STAGE_PREPRODUCTION_SCOPE_REQUIRED");}
+ const pool=new pg.Pool({connectionString:databaseUrl,max:1,connectionTimeoutMillis:10_000});
  try{
   const db=await pool.connect();
   try{
+   if(staging)await assertPreproductionScope(db);
    // Heavy CSV parsing and source validation: no write locks, no public mutations.
    await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
    await db.query("SET LOCAL search_path=public,pg_catalog");
@@ -98,10 +109,19 @@ async function main(){
    const plans:Awaited<ReturnType<typeof prepareFeed>>[]=[];
    for(const feed of feeds){
     const plan=await prepareFeed(db,feed);
+    if(staging&&(!plan.id||!plan.commercialPreflight))throw Error("STAGE_BASELINE_REQUIRED");
     if(writing&&(!plan.id||!plan.commercialPreflight||plan.commercialPreflight.counts.readyPriceChange!==expectedByFeed[feed]||plan.candidates.length!==expectedByFeed[feed]))throw Error("PRICE_CLONE_EXPECTED_COUNT_MISMATCH");
     plans.push(plan);
    }
    await db.query("ROLLBACK");
+   if(staging){
+    const batch=buildPreproductionPriceBatch(merchant,plans.map(p=>({feed:p.feed,sha256:p.sha256,observedAt:p.observedAt,counts:p.result.counts,candidates:p.candidates,ready:p.commercialPreflight?.counts.readyPriceChange??0})));
+    await db.query("BEGIN");
+    const stored=await persistPreproductionPriceBatch(db,batch);
+    await db.query("COMMIT");
+    console.log(JSON.stringify({mode:"PREPRODUCTION_PRICE_STAGE",...stored},null,2));
+    return;
+   }
    if(!writing){
     const p=plans[0];
     console.log(JSON.stringify({...p.result,sha256:p.sha256,storedFeedExists:Boolean(p.id),historicalIdentityAudit:p.historicalIdentityAudit,commercialPreflight:p.commercialPreflight},null,2));
@@ -138,4 +158,4 @@ async function main(){
   }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
  }finally{await pool.end();}
 }
-void main().catch(error=>{const reason=error instanceof Error&&/^(?:PRICE_|REFRESH_)[A-Z0-9_]+$/.test(error.message)?error.message:"AWIN_REFRESH_PLAN_BLOCKED";console.error(reason);process.exitCode=1;});
+void main().catch(error=>{const reason=error instanceof Error&&/^(?:PRICE_|REFRESH_|STAGE_)[A-Z0-9_]+$/.test(error.message)?error.message:"AWIN_REFRESH_PLAN_BLOCKED";console.error(reason);process.exitCode=1;});
