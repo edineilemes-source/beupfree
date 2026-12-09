@@ -2,6 +2,7 @@ import connectPgSimple from "connect-pg-simple";
 import session, { type SessionOptions } from "express-session";
 
 import { pool } from "../db";
+import {isReadOnlyMainPreview} from "./previewSession";
 import { SESSION_COOKIE_NAME, SESSION_MAX_AGE_MS } from "./constants";
 
 export { SESSION_COOKIE_NAME, SESSION_MAX_AGE_MS } from "./constants";
@@ -18,7 +19,8 @@ export function sessionOptions(): SessionOptions {
   return {
     name: SESSION_COOKIE_NAME,
     secret: secret ?? "development-only-session-secret",
-    store: new PgSession({ pool, createTableIfMissing: false, pruneSessionInterval: false }),
+    // Preview sessions are disposable; login does not write to the catalog clone.
+    store: isReadOnlyMainPreview() ? new session.MemoryStore() : new PgSession({ pool, createTableIfMissing: false, pruneSessionInterval: false }),
     resave: false,
     saveUninitialized: false,
     cookie: {

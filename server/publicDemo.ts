@@ -1,5 +1,6 @@
 import type { RequestHandler } from "express";
 import { resolvePublicCatalogSource } from "./publicCatalog/policy";
+import {isReadOnlyMainPreview} from "./auth/previewSession";
 
 export function isPublicDemoMode(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.PUBLIC_DEMO_MODE?.trim().toLowerCase() === "true";
@@ -30,7 +31,12 @@ export function createPublicDemoGuard(
   return (req, res, next) => {
     const operationalClick =
       req.path.startsWith("/api/click/") && resolvePublicCatalogSource(env) === "operational";
-    if (isPublicDemoMode(env) && isBlockedDemoApiPath(req.path) && !operationalClick) {
+    // The feed router still independently requires an allowlisted authenticated administrator.
+    // In the pinned clone preview, expose only its read endpoints and file-only validation.
+    const previewCurator = isReadOnlyMainPreview(env) &&
+      ((req.method==="GET" && req.path.startsWith("/api/admin/awin-feeds/")) ||
+       (req.method==="POST" && req.path==="/api/admin/awin-feeds/upload"));
+    if (isPublicDemoMode(env) && isBlockedDemoApiPath(req.path) && !operationalClick && !previewCurator) {
       return res.status(404).json({ error: "Recurso não disponível" });
     }
     next();

@@ -66,3 +66,10 @@ test("main storefront uses only operational catalog and no legacy collection/sch
  assert.match(source("client/src/pages/CatalogV2.tsx"),/response\.catalogSource!=="operational"/);
  assert.match(source("scripts/uppulse_codespace_agent.py"),/MAIN_BRANCH="main"/);
 });
+
+test("main preview preserves the current AWIN curation screen without opening production administration",()=>{
+ assert.match(source("client/src/App.tsx"),/MAIN_CURATOR_PREVIEW\) && <Route path="\/admin\/curadoria\/feeds"/);
+ assert.match(source("client/src/components/Header.tsx"),/MAIN_CURATOR_PREVIEW\) && <Link href="\/admin\/curadoria\/feeds"/);
+ assert.match(source("server/curationSources/awinFeedUpload.ts"),/canProcess:!isReadOnlyMainPreview\(\)/);
+ assert.match(source("server/auth/session.ts"),/isReadOnlyMainPreview\(\) \? new session.MemoryStore/);
+});

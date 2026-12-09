@@ -28,6 +28,13 @@ export default defineConfig({
     "import.meta.env.PUBLIC_CONTACT_EMAIL": JSON.stringify(
       process.env.PUBLIC_CONTACT_EMAIL ?? "",
     ),
+    "import.meta.env.UPPULSE_MAIN_CURATOR_PREVIEW": JSON.stringify(
+      process.env.CODESPACES === "true" && process.env.PORT === "5016" &&
+      process.env.UPPULSE_PRODUCTION_RELEASE === "false" &&
+      process.env.PGOPTIONS === "-c default_transaction_read_only=on" &&
+      process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY === "true" &&
+      /^[a-f0-9]{40}$/.test(process.env.UPPULSE_PREVIEW_SOURCE_SHA ?? "") ? "true" : "false"
+    ),
     "import.meta.env.UPPULSE_CATALOG_PREVIEW_ENABLED": JSON.stringify(
       process.env.UPPULSE_CATALOG_PREVIEW_ENABLED === "true" ? "true" : "false",
     ),

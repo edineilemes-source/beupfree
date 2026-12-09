@@ -9,7 +9,7 @@ import FavoritesDrawer from "@/components/FavoritesDrawer";
 import { useFavorites } from "@/context/FavoritesContext";
 import { useAuth } from "@/context/AuthContext";
 import AuthDialog from "@/components/AuthDialog";
-import { PUBLIC_DEMO_MODE } from "@/lib/publicDemo";
+import { PUBLIC_DEMO_MODE, MAIN_CURATOR_PREVIEW } from "@/lib/publicDemo";
 
 import { catalogLocation, structuredQuerySearch } from "@/lib/catalogState";
 
@@ -183,7 +183,7 @@ export default function Header() {
               </span>
               <span className="text-[11px] font-medium">Carrinho</span>
             </div>}
-            {!PUBLIC_DEMO_MODE && <Link href="/admin/curadoria/feeds">
+            {(!PUBLIC_DEMO_MODE || MAIN_CURATOR_PREVIEW) && <Link href="/admin/curadoria/feeds">
               <div
                 className="flex cursor-pointer flex-col items-center gap-1 rounded-md px-2 py-1 hover-elevate active-elevate-2"
                 data-testid="link-curadoria"

@@ -1,3 +1,4 @@
+import { MAIN_CURATOR_PREVIEW } from "@/lib/publicDemo";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -104,7 +105,7 @@ export default function AwinFeedUpload(){
   }catch(e){setError(e instanceof Error?e.message:"Falha na auditoria")}
   finally{setAuditLoading(false)}
  }
- const {data:status,error:accessError}=useQuery<{enabled:boolean;maxFileBytes:number;staging:boolean;temporaryAccess:boolean;automaticPublication?:boolean}>({
+ const {data:status,error:accessError}=useQuery<{enabled:boolean;maxFileBytes:number;staging:boolean;temporaryAccess:boolean;automaticPublication?:boolean;mode?:string}>({
   queryKey:["/api/admin/awin-feeds/status"],retry:false,
   queryFn:async()=>{const r=await fetch("/api/admin/awin-feeds/status",{credentials:"same-origin"});const j=await r.json();if(!r.ok)throw Error(j.message||j.code||"Acesso indisponível");return j}
  });
@@ -207,12 +208,13 @@ export default function AwinFeedUpload(){
  return <div className="min-h-screen bg-background pb-20">
   <header className="border-b bg-muted/30">
    <div className="container mx-auto px-4 py-5 flex items-center gap-3">
-    <Link href="/admin/curadoria/listas"><Button variant="ghost" size="icon" aria-label="Voltar à curadoria"><ArrowLeft/></Button></Link>
+    <Link href={MAIN_CURATOR_PREVIEW?"/":"/admin/curadoria/listas"}><Button variant="ghost" size="icon" aria-label="Voltar"><ArrowLeft/></Button></Link>
     <div><h1 className="text-xl font-bold">Curadoria / Feeds de parceiros</h1>
      <p className="text-sm text-muted-foreground">Recebimento, validação e processamento do catálogo AWIN</p></div>
    </div>
   </header>
   <main className="container mx-auto px-4 py-7 max-w-5xl space-y-5">
+   {MAIN_CURATOR_PREVIEW&&<Card className="p-4 space-y-2"><h2 className="font-semibold">Curadoria — acesso administrativo</h2><p className="text-sm">Consulte lojas, feeds, Produto Mestre e valide arquivos. Nesta instância o banco é somente leitura; a publicação comercial é independente.</p><p className="text-sm">Para acessar os dados, entre com sua conta administrativa no UpPulse.</p><Link href="/"><Button variant="outline" size="sm">Voltar ao UpPulse / Entrar</Button></Link></Card>}
    <Card className="p-5 space-y-3" data-testid="registered-stores">
     <div className="flex items-center justify-between gap-2 flex-wrap">
      <div><h2 className="text-lg font-semibold">Lojas cadastradas e feeds</h2><p className="text-xs text-muted-foreground">Lojas reais do catálogo. Escolha uma para auditar; nenhum produto é publicado nesta consulta.</p></div>
@@ -357,8 +359,8 @@ export default function AwinFeedUpload(){
    <Card className="p-5 space-y-2">
     <h2 className="text-lg font-semibold">Importar feed AWIN</h2>
     <p className="text-sm text-muted-foreground">A identificação do anunciante e do feed é lida do arquivo AWIN. Nenhum código é preenchido antecipadamente.</p>
-    <p className="text-sm">Homologação: após enviar, a Curadoria faz triagem, importa somente os tênis aprovados e verifica automaticamente Produto Mestre, preços, catálogo e filtro Loja. A publicação ocorre somente após todas as verificações.</p>
-    <p className="text-sm" data-testid="curadoria-auto-readiness">{status?.automaticPublication?"✓ Este ambiente está pronto para publicação automática na vitrine de homologação.":"Publicação automática não habilitada nesta instância; importação será mantida em staging."}</p>
+    <p className="text-sm">{MAIN_CURATOR_PREVIEW?"O arquivo será analisado e validado, sem importação de registros nem publicação no catálogo desta instância.":"Após enviar, a Curadoria faz triagem, importa somente os tênis aprovados e verifica automaticamente Produto Mestre, preços, catálogo e filtro Loja. A publicação ocorre somente após todas as verificações."}</p>
+    <p className="text-sm" data-testid="curadoria-auto-readiness">{status?.automaticPublication?"✓ Este ambiente está pronto para publicação automática na vitrine de homologação.":MAIN_CURATOR_PREVIEW?"Validação de arquivos habilitada para administradores; nenhuma gravação no catálogo.":"Publicação automática não habilitada nesta instância; importação será mantida em staging."}</p>
    </Card>
    <Card className="p-5"><form onSubmit={submit} className="space-y-4">
     <div className="space-y-1.5"><Label htmlFor="awin-file">Arquivo do parceiro (.csv.gz)</Label>

@@ -16,7 +16,7 @@ import About from "@/pages/About";
 import PrivacyPolicy from "@/pages/PrivacyPolicy";
 import TermsOfUse from "@/pages/TermsOfUse";
 import Contact from "@/pages/Contact";
-import { PUBLIC_DEMO_MODE } from "@/lib/publicDemo";
+import { PUBLIC_DEMO_MODE, MAIN_CURATOR_PREVIEW } from "@/lib/publicDemo";
 import ScrollToTop from "@/components/ScrollToTop";
 import CatalogPreview from "@/pages/CatalogPreview";
 import HomologacaoGeral from "@/pages/HomologacaoGeral";
@@ -37,7 +37,7 @@ function Router() {
       <Route path="/contato" component={Contact} />
       <Route path="/marca/:slug" component={Marca} />
       {!PUBLIC_DEMO_MODE && <Route path="/admin/curadoria/listas" component={CurationSources} />}
-      {!PUBLIC_DEMO_MODE && <Route path="/admin/curadoria/feeds" component={AwinFeedUpload} />}
+      {(!PUBLIC_DEMO_MODE || MAIN_CURATOR_PREVIEW) && <Route path="/admin/curadoria/feeds" component={AwinFeedUpload} />}
       <Route path="/catalogo-v2" component={CatalogV2} />
       {import.meta.env.DEV && import.meta.env.VITE_UPPULSE_37_PREVIEW === "true" && <Route path="/homologacao" component={HomologacaoGeral} />}
       {import.meta.env.DEV && import.meta.env.VITE_UPPULSE_37_PREVIEW === "true" && <Route path="/compilador-v2" component={CompiladorV2Homolog} />}

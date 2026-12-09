@@ -120,3 +120,19 @@ test("guard mantém superfícies protegidas mas libera somente clique do catálo
   assert.equal(statusCode, 404);
   assert.deepEqual(body, { error: "Recurso não disponível" });
 });
+
+test("main preview opens only authenticated-router feed queries and file validation, not processing or public administration",()=>{
+ const url="postgresql://fixture:fixture@127.0.0.1:5436/uppulse_catalog";
+ const env={NODE_ENV:"production",CODESPACES:"true",PORT:"5016",UPPULSE_PRODUCTION_RELEASE:"false",UPPULSE_DISABLE_EXTERNAL_JOBS:"true",PUBLIC_DEMO_MODE:"true",UPPULSE_PUBLIC_CATALOG_SOURCE:"operational",UPPULSE_PUBLIC_CATALOG_APPROVED:"true",UPPULSE_PREVIEW_BRAND_POLICY_ONLY:"true",PGOPTIONS:"-c default_transaction_read_only=on",UPPULSE_PREVIEW_SOURCE_SHA:"a".repeat(40),DATABASE_URL:url,AWIN_CURATOR_DATABASE_URL:url};
+ function allowed(method:string,path:string,scope=env){
+  let passed=false;
+  const response={status(){return this},json(){}} as any;
+  createPublicDemoGuard(scope)({method,path} as any,response,()=>{passed=true});
+  return passed;
+ }
+ assert.equal(allowed("GET","/api/admin/awin-feeds/stores"),true);
+ assert.equal(allowed("POST","/api/admin/awin-feeds/upload"),true);
+ assert.equal(allowed("POST","/api/admin/awin-feeds/process"),false);
+ assert.equal(allowed("GET","/api/admin/curation-sources"),false);
+ assert.equal(allowed("GET","/api/admin/awin-feeds/stores",{...env,UPPULSE_PRODUCTION_RELEASE:"true"}),false);
+});

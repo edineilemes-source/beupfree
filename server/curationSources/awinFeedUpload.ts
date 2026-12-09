@@ -22,6 +22,7 @@ import {planCurationWorkflow} from "./curationOrchestrator";
 import {previewMerchantMasterShadow} from "./masterShadowPreview";
 import {verifyCrossStoreMaster} from "./masterAcrossStores";
 import {publicationEnabled,getPublicationJob,startAutomaticPublication} from "./autoPublication";
+import {isReadOnlyMainPreview} from "../auth/previewSession";
 
 const MAX_GZIP=20*1024*1024,MAX_UNCOMPRESSED=160*1024*1024,MAX_ROWS=100000;
 function adminIds(env:NodeJS.ProcessEnv):string[]{
@@ -65,7 +66,7 @@ function limiter():Transform{
 export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool?:AuditPool){
  const router=Router();
  const authorize=adminAuthorization(resolveUser);
- router.get("/status",authorize,(_req,res)=>res.json({enabled:true,maxFileBytes:MAX_GZIP,mode:"HOMOLOGATION_ONLY",publication:publicationEnabled(),automaticPublication:publicationEnabled(),staging:Boolean(process.env.DATABASE_URL),temporaryAccess:temporaryNoLogin(process.env)}));
+ router.get("/status",authorize,(_req,res)=>res.json({enabled:true,maxFileBytes:MAX_GZIP,mode:isReadOnlyMainPreview()?"VALIDATION_ONLY":"HOMOLOGATION_ONLY",publication:publicationEnabled(),automaticPublication:publicationEnabled(),staging:!isReadOnlyMainPreview()&&Boolean(process.env.DATABASE_URL),temporaryAccess:temporaryNoLogin(process.env)}));
  router.post("/upload",authorize,raw({type:"application/gzip",limit:MAX_GZIP}),async(req,res)=>{
   const data=req.body;
   if(!Buffer.isBuffer(data)||data.length<20||data.length>MAX_GZIP||data[0]!==0x1f||data[1]!==0x8b)
@@ -155,7 +156,7 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
     v3Summary:{...v3Summary,researchTotal:researchQueue.length,documentedModelTotal:documentedModels.length},v3ResearchPreview:researchQueue.slice(0,30),
     accepted,discarded:stats.eligibility.OUT_OF_SCOPE_CONFIRMED??0,
     review:stats.eligibility.REVIEW_REQUIRED??0,imported,published:0,
-    canProcess:Boolean(process.env.DATABASE_URL),nextAction:"PROCESS_ACCEPTED"});
+    canProcess:!isReadOnlyMainPreview()&&Boolean(process.env.DATABASE_URL),nextAction:isReadOnlyMainPreview()?"VALIDATION_ONLY":"PROCESS_ACCEPTED"});
 
   }catch(e){return res.status(422).json({code:"FEED_ANALYSIS_FAILED",message:"Feed inválido, muito grande ou incompatível. Nenhum produto foi importado."})}
  });
@@ -351,6 +352,7 @@ export function createAwinFeedUploadRouter(resolveUser?:AdminResolver, auditPool
   }
  });
  router.post("/process",authorize,async(req,res)=>{
+  if(isReadOnlyMainPreview())return res.status(403).json({code:"PREVIEW_VALIDATION_ONLY",message:"Gravação comercial indisponível nesta instância."});
   const fingerprint=String(req.body?.sha256??"");
   const merchant=String(req.body?.merchant??""),feedId=String(req.body?.feedId??"");
   if(!/^[a-f0-9]{64}$/.test(fingerprint)||!/^[0-9]{2,12}$/.test(merchant)||!/^[0-9]{2,12}$/.test(feedId))
