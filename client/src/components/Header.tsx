@@ -183,7 +183,7 @@ export default function Header() {
               </span>
               <span className="text-[11px] font-medium">Carrinho</span>
             </div>}
-            {!PUBLIC_DEMO_MODE && <Link href="/admin/triagem">
+            {!PUBLIC_DEMO_MODE && <Link href="/admin/curadoria/feeds">
               <div
                 className="flex cursor-pointer flex-col items-center gap-1 rounded-md px-2 py-1 hover-elevate active-elevate-2"
                 data-testid="link-curadoria"

@@ -44,7 +44,6 @@ import { requestDemoProductNotice } from "@/components/DemoProductDialog";
 import {
   DEMO_PRICE_NOTICE,
   DEMO_PRODUCT_LABEL,
-  PUBLIC_DEMO_MODE,
   publicOfferSource,
 } from "@/lib/publicDemo";
 
@@ -154,7 +153,7 @@ function selectHeroProducts(products: CatalogProduct[]): CatalogProduct[] {
 }
 
 function PromoTile({ product }: { product: CatalogProduct }) {
-  const demonstrative = product.demonstrative ?? product.bestOffer?.demonstrative ?? PUBLIC_DEMO_MODE;
+  const demonstrative = product.demonstrative ?? product.bestOffer?.demonstrative ?? false;
   const price = priceOf(product);
   const oldPrice = product.bestOffer?.originalPrice
     ? parseFloat(product.bestOffer.originalPrice)
@@ -246,7 +245,7 @@ function PromoTile({ product }: { product: CatalogProduct }) {
 
 function Hero({ products }: { products: CatalogProduct[] }) {
   const featured = useMemo(() => selectHeroProducts(products), [products]);
-  const demonstrative = products[0]?.demonstrative ?? PUBLIC_DEMO_MODE;
+  const demonstrative = products[0]?.demonstrative ?? false;
 
   return (
     <section
@@ -312,7 +311,7 @@ export default function CatalogV2() {
     queryKey: ["/api/products", COLOR_FILTER_CONTRACT_VERSION, DEMOGRAPHIC_FILTER_VERSION, sortMode, query, filters],
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
-      if (import.meta.env.VITE_ORGANIZER_PREVIEW === "true") return demoCatalogResponse();
+      if (import.meta.env.DEV && import.meta.env.VITE_ORGANIZER_PREVIEW === "true") return demoCatalogResponse();
       const params = catalogRequestParams(filters, query, sortMode, Number(pageParam), PAGE_SIZE);
       const res = await fetch(`/api/products?${params}`);
       if (!res.ok) {
@@ -325,10 +324,8 @@ export default function CatalogV2() {
         throw new Error("Falha ao carregar produtos");
       }
       const response = (await res.json()) as ProductsResponse;
-      if (response.serverDriven) return response;
-      const fallback = await fetch("/api/products?limit=5000");
-      if (!fallback.ok) throw new Error("Falha ao carregar catálogo demonstrativo");
-      return (await fallback.json()) as ProductsResponse;
+      if (response.serverDriven!==true || response.catalogSource!=="operational" || response.demonstrative!==false) throw new Error("Catálogo operacional temporariamente indisponível");
+      return response;
     },
     getNextPageParam: (lastPage, allPages) => {
       if (!lastPage.serverDriven) return undefined;
@@ -357,7 +354,7 @@ export default function CatalogV2() {
     return () => observer.disconnect();
   }, [fetchNextPage, hasNextPage, isFetchingNextPage, products.length, brandGrouping]);
 
-  const catalogDemonstrative = data?.demonstrative ?? products[0]?.demonstrative ?? PUBLIC_DEMO_MODE;
+  const catalogDemonstrative = data?.demonstrative ?? products[0]?.demonstrative ?? false;
   const favoriteProducts = useMemo<FavoriteProduct[]>(
     () => products.map(toFavoriteProduct),
     [products],

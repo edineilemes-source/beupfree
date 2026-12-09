@@ -135,7 +135,7 @@ const BRAND_LIST = [
 ];
 
 export function detectBrand(title: string, hintBrand?: string | null): string {
-  // 1) Preferir o brand explícito do card do ML (campo .poly-component__brand)
+  // 1) Preferir o brand explícito do fornecedor
   if (hintBrand) {
     const lowerHint = hintBrand.toLowerCase().trim();
     for (const brand of BRAND_LIST) {
@@ -197,17 +197,3 @@ export async function resolveCategoryId(detectedCategory?: string | null): Promi
   return existing?.id ?? null;
 }
 
-export async function ensureDefaultMarketplace(): Promise<string> {
-  const existing = await storage.getMarketplaces();
-  const ml = existing.find(m => m.slug === "mercadolivre");
-  if (ml) return ml.id;
-
-  const created = await storage.createMarketplace({
-    name: "Mercado Livre",
-    slug: "mercadolivre",
-    baseUrl: "https://www.mercadolivre.com.br",
-    affiliateCode: "14610626",
-    isActive: true,
-  });
-  return created.id;
-}
