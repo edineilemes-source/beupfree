@@ -99,7 +99,7 @@ export default function CurationSources() {
     <header className="border-b bg-muted/30 sticky top-0 z-30">
       <div className="container mx-auto px-4 py-4 flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
-          <Link href="/admin/triagem"><Button variant="ghost" size="icon" aria-label="Voltar à triagem"><ArrowLeft /></Button></Link>
+          <Link href="/"><Button variant="ghost" size="icon" aria-label="Voltar ao UpPulse"><ArrowLeft /></Button></Link>
           <div><h1 className="text-xl font-bold" data-testid="text-page-title">Fontes de Curadoria</h1><p className="text-sm text-muted-foreground">Fontes configuradas para alimentar o UpPulse</p></div>
         </div>
         <div className="flex items-center gap-2"><Link href="/admin/curadoria/feeds"><Button variant="outline" data-testid="button-awin-feeds">Feeds de parceiros (AWIN)</Button></Link><Button onClick={startNew} data-testid="button-new-source"><ListPlus className="w-4 h-4 mr-2" />Nova lista</Button></div>

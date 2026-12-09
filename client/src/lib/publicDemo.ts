@@ -20,4 +20,4 @@ export function publicOfferSource(
   return names.length ? `Loja: ${names.join(" · ")}` : "";
 }
 
-export const MAIN_CURATOR_PREVIEW = import.meta.env.UPPULSE_MAIN_CURATOR_PREVIEW === "true";
+export const MAIN_CURATOR_PREVIEW = import.meta.env?.UPPULSE_MAIN_CURATOR_PREVIEW === "true";

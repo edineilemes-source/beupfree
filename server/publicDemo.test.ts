@@ -133,6 +133,7 @@ test("main preview opens only authenticated-router feed queries and file validat
  assert.equal(allowed("GET","/api/admin/awin-feeds/stores"),true);
  assert.equal(allowed("POST","/api/admin/awin-feeds/upload"),true);
  assert.equal(allowed("POST","/api/admin/awin-feeds/process"),false);
+ assert.equal(allowed("POST","/API/ADMIN/AWIN-FEEDS/PROCESS"),false);
  assert.equal(allowed("GET","/api/admin/curation-sources"),false);
  assert.equal(allowed("GET","/api/admin/awin-feeds/stores",{...env,UPPULSE_PRODUCTION_RELEASE:"true"}),false);
 });

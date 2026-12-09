@@ -7,6 +7,7 @@ export function isPublicDemoMode(env: NodeJS.ProcessEnv = process.env): boolean 
 }
 
 export function isBlockedDemoApiPath(path: string): boolean {
+  path=path.toLowerCase();
   return (
     path === "/api/admin" ||
     path.startsWith("/api/admin/") ||
