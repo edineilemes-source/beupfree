@@ -14,11 +14,9 @@ import {auditCommercialRefreshCandidates,type CommercialRefreshCandidate} from "
 import {V3_ADMISSION_VERSION} from "../server/integrations/awin/compilerV3Admission";
 import {COMPILER_V3_VERSION} from "../shared/product-knowledge/compilerV3";
 const args=process.argv.slice(2),arg=(name:string)=>args.find(x=>x.startsWith(name+"="))?.slice(name.length+1);
-const merchant=arg("--merchant")??"",feed=arg("--feed")??"",directory=process.env.UPPULSE_AWIN_MONITOR_DIRECTORY??"";
+const merchant=arg("--merchant")??"",singleFeed=arg("--feed")??"",directory=process.env.UPPULSE_AWIN_MONITOR_DIRECTORY??"";
 const apply=args.includes("--apply-to-audited-clone"),rehearsal=args.includes("--rehearse-audited-clone"),writing=apply||rehearsal;
-async function main(){
- if(Number(args.includes("--read-only"))+Number(apply)+Number(rehearsal)!==1||!/^\d{2,12}$/.test(merchant)||!/^\d{2,12}$/.test(feed)||!isAbsolute(directory)||!process.env.AWIN_CURATOR_DATABASE_URL)throw Error("REFRESH_PLAN_CONFIG_REQUIRED");
- if((await stat(directory)).mode&0o077)throw Error("REFRESH_PRIVATE_DIRECTORY_REQUIRED");
+async function prepareFeed(db:pg.PoolClient,feed:string){
  const manifest=JSON.parse(await readFile(join(directory,"manifest.json"),"utf8"));
  const s=manifest.feeds?.[merchant+"-"+feed];
  if(manifest.version!==1||s?.merchant!==merchant||s.feed!==feed||s.status!=="AUDITED_PENDING_RECONCILIATION"||s.compiler!==COMPILER_V3_VERSION||s.admission!==V3_ADMISSION_VERSION||s.invalid!==0||!Number.isSafeInteger(s.count)||s.count<1||s.count>2_000_000||! /^[a-f0-9]{64}$/.test(s.sha256)||s.filename!==merchant+"-"+feed+"-"+s.sha256+".csv.gz")throw Error("REFRESH_SNAPSHOT_NOT_VALIDATED");
@@ -39,14 +37,6 @@ async function main(){
  const bound=new Transform({transform(chunk,_e,cb){hash.update(chunk);cb(null,chunk)}});
  let bytes=0;
  const limit=new Transform({transform(chunk,_e,cb){bytes+=chunk.length;cb(bytes>4*1024**3?Error("REFRESH_BYTE_LIMIT"):null,chunk)}});
- const pool=new pg.Pool({connectionString:process.env.AWIN_CURATOR_DATABASE_URL,max:1,connectionTimeoutMillis:10_000});
- try{
-  const db=await pool.connect();
-  try{
-   await db.query(writing?"BEGIN ISOLATION LEVEL SERIALIZABLE":"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-   if(writing){await db.query("SET LOCAL search_path=public,pg_catalog");await db.query("SET LOCAL lock_timeout='5s'");const lock=(await db.query("SELECT pg_try_advisory_xact_lock(86420317) acquired")).rows[0];if(!lock.acquired)throw Error("PRICE_CLONE_LOCKED");}
-   await db.query("SET LOCAL statement_timeout='30s'");
-   if((await db.query("SHOW transaction_read_only")).rows[0]?.transaction_read_only!==(writing?"off":"on"))throw Error("REFRESH_READ_ONLY_REQUIRED");
    const source=await db.query("SELECT f.id FROM commerce_feeds f JOIN commerce_merchants m ON m.id=f.merchant_id JOIN commerce_providers p ON p.id=f.provider_id WHERE m.external_merchant_id=$1 AND f.external_feed_id=$2 AND p.code='awin'",[merchant,feed]);
    if(source.rows.length>1)throw Error("REFRESH_SOURCE_AMBIGUOUS");
    const id=source.rows[0]?.id;
@@ -85,21 +75,66 @@ async function main(){
    });
    if(!verified)throw Error("REFRESH_HASH_NOT_VERIFIED");
    const commercialPreflight=id?await auditCommercialRefreshCandidates(db,id,candidates,true):null;
-   if(writing){
-    const expected=Number(arg("--expected-prices"));
-    if(!id||!Number.isSafeInteger(expected)||expected<1||expected>10000||!commercialPreflight||commercialPreflight.counts.readyPriceChange!==expected||candidates.length!==expected)throw Error("PRICE_CLONE_EXPECTED_COUNT_MISMATCH");
-    let changed=0,representativeChanges=0;
-    for(const candidate of candidates){
-     const outcome=await applyClonePriceInTransaction(db,id,candidate,observedAt);
-     changed+=outcome.offers;if(outcome.representativeChanged)representativeChanges++;
-    }
-    if(changed!==expected)throw Error("PRICE_CLONE_BATCH_MISMATCH");
-    await db.query(apply?"COMMIT":"ROLLBACK");
-    console.log(JSON.stringify({mode:apply?"AUDITED_CLONE_PRICE_BATCH_APPLIED":"AUDITED_CLONE_PRICE_BATCH_ROLLED_BACK",merchant,feed,expected,changed,representativeChanges,committed:apply,catalogWrites:apply?changed:0,published:0}));
-    return;
+ return {id,feed,observedAt,candidates,result,sha256:s.sha256,historicalIdentityAudit,commercialPreflight};
+}
+async function main(){
+ const rawBatch=arg("--feeds");
+ if(Number(args.includes("--read-only"))+Number(apply)+Number(rehearsal)!==1||!/^\d{2,12}$/.test(merchant)||!isAbsolute(directory)||!process.env.AWIN_CURATOR_DATABASE_URL)throw Error("REFRESH_PLAN_CONFIG_REQUIRED");
+ if((await stat(directory)).mode&0o077)throw Error("REFRESH_PRIVATE_DIRECTORY_REQUIRED");
+ if(rawBatch!==undefined&&(!writing||singleFeed||arg("--expected-prices")!==undefined))throw Error("PRICE_BATCH_SCOPE_INVALID");
+ const expectedByFeed:Record<string,number>=rawBatch!==undefined?JSON.parse(rawBatch):{[singleFeed]:writing?Number(arg("--expected-prices")):0};
+ if(!expectedByFeed||typeof expectedByFeed!=="object"||Array.isArray(expectedByFeed))throw Error("PRICE_BATCH_SCOPE_INVALID");
+ const feeds=Object.keys(expectedByFeed).sort();
+ if(!feeds.length||feeds.length>3||feeds.some(f=>!/^\d{2,12}$/.test(f)||writing&&(!Number.isSafeInteger(expectedByFeed[f])||expectedByFeed[f]<1||expectedByFeed[f]>10000)))throw Error("PRICE_BATCH_SCOPE_INVALID");
+ const pool=new pg.Pool({connectionString:process.env.AWIN_CURATOR_DATABASE_URL,max:1,connectionTimeoutMillis:10_000});
+ try{
+  const db=await pool.connect();
+  try{
+   // Heavy CSV parsing and source validation: no write locks, no public mutations.
+   await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+   await db.query("SET LOCAL search_path=public,pg_catalog");
+   await db.query("SET LOCAL statement_timeout='30s'");
+   if((await db.query("SHOW transaction_read_only")).rows[0]?.transaction_read_only!=="on")throw Error("REFRESH_READ_ONLY_REQUIRED");
+   const plans:Awaited<ReturnType<typeof prepareFeed>>[]=[];
+   for(const feed of feeds){
+    const plan=await prepareFeed(db,feed);
+    if(writing&&(!plan.id||!plan.commercialPreflight||plan.commercialPreflight.counts.readyPriceChange!==expectedByFeed[feed]||plan.candidates.length!==expectedByFeed[feed]))throw Error("PRICE_CLONE_EXPECTED_COUNT_MISMATCH");
+    plans.push(plan);
    }
    await db.query("ROLLBACK");
-   console.log(JSON.stringify({...result,sha256:s.sha256,storedFeedExists:Boolean(id),historicalIdentityAudit,commercialPreflight},null,2));
+   if(!writing){
+    const p=plans[0];
+    console.log(JSON.stringify({...p.result,sha256:p.sha256,storedFeedExists:Boolean(p.id),historicalIdentityAudit:p.historicalIdentityAudit,commercialPreflight:p.commercialPreflight},null,2));
+    return;
+   }
+   const seen=new Set<string>();
+   for(const p of plans)for(const c of p.candidates){
+    const key=JSON.stringify([c.awId,c.merchantSku]);
+    if(seen.has(key))throw Error("PRICE_BATCH_CROSS_FEED_DUPLICATE");
+    seen.add(key);
+   }
+   // Only prepared changes enter one short transaction across every feed.
+   // Each replay rechecks raw hashes, prior prices, group and projection;
+   // concurrent changes or any failed candidate roll back the entire cycle.
+   await db.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+   await db.query("SET LOCAL search_path=public,pg_catalog");
+   await db.query("SET LOCAL lock_timeout='5s'");
+   await db.query("SET LOCAL statement_timeout='30s'");
+   const lock=(await db.query("SELECT pg_try_advisory_xact_lock(86420317) acquired")).rows[0];
+   if(!lock.acquired)throw Error("PRICE_CLONE_LOCKED");
+   const results=[];
+   for(const p of plans){
+    let changed=0,representativeChanges=0;
+    for(const candidate of p.candidates){
+     const outcome=await applyClonePriceInTransaction(db,p.id,candidate,p.observedAt);
+     changed+=outcome.offers;if(outcome.representativeChanged)representativeChanges++;
+    }
+    if(changed!==expectedByFeed[p.feed])throw Error("PRICE_CLONE_BATCH_MISMATCH");
+    results.push({feed:p.feed,expected:expectedByFeed[p.feed],changed,representativeChanges});
+   }
+   await db.query(apply?"COMMIT":"ROLLBACK");
+   const changed=results.reduce((sum,r)=>sum+r.changed,0);
+   console.log(JSON.stringify({mode:apply?"AUDITED_CLONE_PRICE_BATCH_APPLIED":"AUDITED_CLONE_PRICE_BATCH_ROLLED_BACK",merchant,...(rawBatch===undefined?results[0]:{results}),changed,committed:apply,catalogWrites:apply?changed:0,published:0}));
   }catch(e){await db.query("ROLLBACK").catch(()=>{});throw e;}finally{db.release();}
  }finally{await pool.end();}
 }

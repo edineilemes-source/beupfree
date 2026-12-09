@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """UpPulse Codespaces bridge: allowlisted GitHub Issues, no remote shell."""
-import fcntl,json,os,pathlib,re,shutil,signal,subprocess,tempfile,time
+import fcntl,json,os,pathlib,re,shutil,signal,subprocess,tempfile,time,threading
 from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.4.4"
+VERSION="1.4.5"
+QUEUE_LOCK=threading.Lock()
+SNAPSHOT_LOCK=threading.Lock()
+FAST_ACTIONS={"STATUS","DIAGNOSTICO","CATALOGO","PREVIEW","PARAR PREVIEW"}
 AUDIT_BRANCH="feat/uppulse-conhecimento-auditoria-feeds-reais-20261130"
 PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
 HOMOLOG_BRANCH="homolog/uppulse-consolidado-20261201"
@@ -28,8 +31,13 @@ def seen():
  try:return set(json.loads((S/"done.json").read_text()))
  except (OSError,ValueError):return set()
 def mark(n):
- state=seen();state.add(n)
- tmp=S/"done.tmp";tmp.write_text(json.dumps(sorted(state)));tmp.replace(S/"done.json")
+ # Claim once across both independent lanes, persisting before execution.
+ with QUEUE_LOCK:
+  state=seen()
+  if n in state:return False
+  state.add(n)
+  tmp=S/"done.tmp";tmp.write_text(json.dumps(sorted(state)));tmp.replace(S/"done.json")
+  return True
 def parse(action,body):
  if action in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","AUDITAR_WORKTREE"}:
   if body.strip() not in ("","{}"):raise ValueError("STATUS_DOES_NOT_TAKE_ARGUMENTS")
@@ -75,9 +83,11 @@ def parse(action,body):
  return d
 def snapshot(sha,branch=BRANCH):
  if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH,HOMOLOG_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
- cmd(["git","fetch","--no-tags","origin",branch])
- remote=cmd(["git","rev-parse","FETCH_HEAD"])
- cmd(["git","merge-base","--is-ancestor",sha,remote])
+ # FETCH_HEAD is shared; only serialize the short Git metadata operation.
+ with SNAPSHOT_LOCK:
+  cmd(["git","fetch","--no-tags","origin",branch])
+  remote=cmd(["git","rev-parse","refs/remotes/origin/"+branch])
+  cmd(["git","merge-base","--is-ancestor",sha,remote])
  path=pathlib.Path(tempfile.mkdtemp(prefix="uppulse-bridge-",dir="/tmp"))
  try:
   # No checkout, reset, merge, apply or changes to the user's working tree.
@@ -579,7 +589,7 @@ def execute(action,args):
   return serve(args["commit"],args["port"],args.get("profile","basic"),args.get("branch",BRANCH))
  if action=="PARAR PREVIEW":return stop(args["port"])
  raise RuntimeError("UNKNOWN_ACTION")
-def cycle():
+def cycle(fast=False):
  requests=json.loads(gh("issue","list","--repo",REPO,"--state","open","--limit","100","--json","number,title,author,body"))
  done=seen()
  for item in requests:
@@ -588,23 +598,37 @@ def cycle():
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
   if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE"}:continue
-  mark(n)
+  # Only consumer preview 5015 (read-only) and read-only diagnostics
+  # bypass the commercial lane. Curadoria 5013 remains serialized.
+  try:
+   payload=json.loads(item.get("body") or "{}")
+  except (TypeError,ValueError):payload={}
+  is_fast=action in FAST_ACTIONS and (action not in {"PREVIEW","PARAR PREVIEW"} or isinstance(payload,dict) and payload.get("port")==5015 and (action=="PARAR PREVIEW" or payload.get("branch") in {HOMOLOG_BRANCH,PREVIEW_37_BRANCH}))
+  if is_fast!=fast or not mark(n):continue
   try:
    args=parse(action,item.get("body") or "")
    report(n,"Task accepted by restricted Codespaces agent.")
    result=execute(action,args)
+   if action=="ATUALIZAR_PRECOS_AWIN_CLONE" and '"status": "PARTIAL_OR_BLOCKED"' in result:
+    report(n,"BLOCKED: "+result)
+    continue
    report(n,"SUCCESS: "+result)
    gh("issue","close",str(n),"--repo",REPO)
   except Exception as exc:
    # Avoid printing secrets or arbitrary subprocess stderr in public issues.
-   report(n,"BLOCKED: "+(str(exc) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(exc)) else type(exc).__name__)+". Agent v"+VERSION+". No service or local checkout was changed by this report.")
+   report(n,"BLOCKED: "+(str(exc) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(exc)) else type(exc).__name__)+". Agent v"+VERSION+". Check persisted state before retry; report does not establish rollback.")
 def main():
  with (S/"singleton.lock").open("w") as lock:
   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
   gh("auth","status")
   print("UPPULSE_BRIDGE_READY",flush=True)
-  while True:
-   try:cycle()
-   except Exception as error:print("BRIDGE_CYCLE_ERROR",type(error).__name__,flush=True)
-   time.sleep(25)
+  # Commercial jobs do not occupy the website-control lane. One worker
+  # handles all commercial tasks, one handles 5015 and status.
+  threading.Thread(target=lane,args=(True,),name="uppulse-preview",daemon=True).start()
+  lane(False)
+def lane(fast):
+ while True:
+  try:cycle(fast)
+  except Exception as error:print("BRIDGE_CYCLE_ERROR",type(error).__name__,flush=True)
+  time.sleep(25)
 if __name__=="__main__":main()

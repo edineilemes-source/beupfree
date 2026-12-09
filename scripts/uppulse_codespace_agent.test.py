@@ -279,4 +279,19 @@ class PriceCloneBatchV144(unittest.TestCase):
   self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
   with self.assertRaises(RuntimeError):bridge.safe_price_batch({**report,"backupVerified":False},args)
 
+class IndependentPreviewLane(unittest.TestCase):
+ def test_readonly_preview_and_status_not_queued_behind_price_job(self):
+  items=[{"number":1,"title":"[UPPULSE-AGENT] ATUALIZAR_PRECOS_AWIN_CLONE","author":{"login":"edineilemes-source"},"body":json.dumps({"commit":"a"*40,"merchant":"17697","feeds":{"53075":16},"confirm":"APPLY_AUDITED_CLONE"})},
+   {"number":2,"title":"[UPPULSE-AGENT] PREVIEW","author":{"login":"edineilemes-source"},"body":json.dumps({"commit":"a"*40,"port":5015,"branch":bridge.HOMOLOG_BRANCH})},
+   {"number":3,"title":"[UPPULSE-AGENT] PREVIEW","author":{"login":"edineilemes-source"},"body":json.dumps({"commit":"a"*40,"port":5013})},
+   {"number":4,"title":"[UPPULSE-AGENT] STATUS","author":{"login":"edineilemes-source"},"body":"{}"}]
+  with patch.object(bridge,"gh",return_value=json.dumps(items)),patch.object(bridge,"seen",return_value=set()),patch.object(bridge,"mark",return_value=True) as mark,patch.object(bridge,"report"),patch.object(bridge,"execute",return_value="ok") as execute:
+   bridge.cycle(True)
+   self.assertEqual([c.args[0] for c in execute.call_args_list],["PREVIEW","STATUS"])
+   self.assertEqual([c.args[0] for c in mark.call_args_list],[2,4])
+   execute.reset_mock();mark.reset_mock()
+   bridge.cycle(False)
+   self.assertEqual([c.args[0] for c in execute.call_args_list],["ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW"])
+   self.assertEqual([c.args[0] for c in mark.call_args_list],[1,3])
+
 if __name__=="__main__":unittest.main()
