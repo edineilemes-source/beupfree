@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.4.3"
+VERSION="1.4.4"
 AUDIT_BRANCH="feat/uppulse-conhecimento-auditoria-feeds-reais-20261130"
 PREVIEW_37_BRANCH="feat/uppulse-37-marcas-21-esportes-20261130"
 HOMOLOG_BRANCH="homolog/uppulse-consolidado-20261201"
@@ -36,6 +36,11 @@ def parse(action,body):
   return {}
  try:d=json.loads(body)
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
+ if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
+  if not isinstance(d,dict) or set(d)!={"commit","merchant","feeds","confirm"} or d["confirm"]!="APPLY_AUDITED_CLONE":raise ValueError("PRICE_EXPLICIT_CLONE_APPROVAL_REQUIRED")
+  if not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]) or not isinstance(d["merchant"],str) or not re.fullmatch(r"\d{2,12}",d["merchant"]):raise ValueError("PRICE_SCOPE_INVALID")
+  if not isinstance(d["feeds"],dict) or not 1<=len(d["feeds"])<=3 or any(not re.fullmatch(r"\d{2,12}",k) or type(v) is not int or not 1<=v<=10000 for k,v in d["feeds"].items()):raise ValueError("PRICE_BATCH_INVALID")
+  return d
  if action in {"DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN"}:
   expected={"merchant"} if action=="DIAGNOSTICAR_FEEDS_AWIN" else {"commit","merchant"} if action=="PLANEJAR_PRESENCA_AWIN" else {"commit","merchant","feed"}
   if not isinstance(d,dict) or set(d)!=expected:raise ValueError("BAD_PARAMETERS")
@@ -311,7 +316,42 @@ def safe_presence_plan(data,merchant):
  if type(baseline) is not int or not 0<=baseline<=2_000_000 or not isinstance(counts,dict) or any(type(counts.get(k)) is not int or not 0<=counts[k]<=baseline for k in keys) or sum(counts[k] for k in keys)!=baseline:
   raise RuntimeError("PRESENCE_PLAN_COUNTS_INVALID")
  return {"mode":"MERCHANT_PRESENCE_READ_ONLY","merchant":merchant,"feeds":[{"feed":f["feed"],"records":f["records"]} for f in feeds],"baselineCount":baseline,"counts":{k:counts[k] for k in keys},"automaticDeactivationAllowed":False,"catalogWrites":0,"published":0}
+def safe_price_batch(data,args):
+ if not isinstance(data,dict) or data.get("merchant")!=args["merchant"] or data.get("mode")!="AUDITED_CLONE_PRICE_BATCH" or data.get("backupVerified") is not True or data.get("published")!=0:
+  raise RuntimeError("PRICE_BATCH_RESULT_UNVERIFIED")
+ rows=data.get("results")
+ if not isinstance(rows,list) or len(rows)!=len(args["feeds"]):raise RuntimeError("PRICE_BATCH_RESULT_UNVERIFIED")
+ clean=[];seen=set()
+ for row in rows:
+  if not isinstance(row,dict):raise RuntimeError("PRICE_BATCH_RESULT_UNVERIFIED")
+  feed=row.get("feed")
+  if not isinstance(feed,str) or feed in seen or feed not in args["feeds"] or row.get("expected")!=args["feeds"][feed]:raise RuntimeError("PRICE_BATCH_RESULT_UNVERIFIED")
+  seen.add(feed);state=row.get("state");changed=row.get("changed")
+  if state not in ("APPLIED","BLOCKED","NOT_RUN") or type(changed) is not int or changed!=(args["feeds"][feed] if state=="APPLIED" else 0):raise RuntimeError("PRICE_BATCH_RESULT_UNVERIFIED")
+  item={"feed":feed,"expected":args["feeds"][feed],"state":state,"changed":changed}
+  if state=="BLOCKED":
+   reason=row.get("reason")
+   item["reason"]=reason if isinstance(reason,str) and re.fullmatch(r"(?:PRICE_|REFRESH_)[A-Z0-9_]{1,80}",reason) else "PRICE_BATCH_BLOCKED"
+  clean.append(item)
+ total=sum(r["changed"] for r in clean)
+ return {"mode":"AUDITED_CLONE_PRICE_BATCH","merchant":args["merchant"],"status":"COMPLETED" if all(r["state"]=="APPLIED" for r in clean) else "PARTIAL_OR_BLOCKED","backupVerified":True,"catalogWrites":total,"published":0,"results":clean}
 def execute(action,args):
+ if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
+  container,host,port,database,user,_,_,_=catalog_database()
+  if (container,host,port,database,user)!=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog","postgres"):
+   raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
+  directory=monitor_directory()
+  path=snapshot(args["commit"],HOMOLOG_BRANCH)
+  try:
+   validate(path,"basic")
+   env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE")}
+   env.update({"AWIN_CURATOR_DATABASE_URL":db_url(),"UPPULSE_AWIN_MONITOR_DIRECTORY":str(directory),"UPPULSE_DISABLE_EXTERNAL_JOBS":"true","RESEARCH_PAID_ENABLED":"false"})
+   result=subprocess.run(["python3","scripts/awin-price-clone-batch.py","--merchant="+args["merchant"],"--feeds="+json.dumps(args["feeds"],separators=(",",":")),"--confirm-audited-clone"],cwd=path,env=env,capture_output=True,text=True,timeout=10800)
+   if result.returncode:raise RuntimeError("PRICE_BATCH_EXECUTION_UNVERIFIED")
+   try:data=json.loads(result.stdout)
+   except ValueError:raise RuntimeError("PRICE_BATCH_RESULT_UNVERIFIED")
+   return "AWIN clone price batch: "+json.dumps(safe_price_batch(data,args),ensure_ascii=False)
+  finally:shutil.rmtree(path,ignore_errors=True)
  if action=="DIAGNOSTICAR_FEEDS_AWIN":
   return "AWIN last private audit: "+json.dumps(read_awin_report(args["merchant"]),ensure_ascii=False)
  if action in {"PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN"}:
@@ -547,7 +587,7 @@ def cycle():
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE"}:continue
   mark(n)
   try:
    args=parse(action,item.get("body") or "")

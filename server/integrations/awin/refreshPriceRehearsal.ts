@@ -1,4 +1,4 @@
-/** CI temporary-table rehearsal, including multi-offer representative selection. Always rolls back. */
+/** Transaction core shared by isolated CI and the verified clone; no implicit commit. */
 import type pg from "pg";
 import {auditCommercialRefreshCandidates,type CommercialRefreshCandidate} from "./refreshCommercialAudit";
 import {evaluateCommercialPrice,type CommercialPriceEvaluation} from "./operationalCatalog";
@@ -77,7 +77,7 @@ async function applyPriceCore(db:Queryable,feedId:string,candidate:CommercialRef
    if(rawUpdated.rowCount!==1)throw Error("PRICE_REHEARSAL_RAW_COUNT");
   }
   if(publicScope){
-   const gate=await db.query("SELECT count(*)::int n FROM public.offers o JOIN public.offer_promotion_evidence e ON e.offer_id=o.id JOIN public.catalog_search_products c ON c.id=$2 WHERE o.id=$1 AND o.active IS TRUE AND o.affiliate_url LIKE 'https://%' AND (o.valid_from IS NULL OR o.valid_from<=$3::timestamptz AT TIME ZONE 'UTC') AND (o.valid_to IS NULL OR o.valid_to>=$3::timestamptz AT TIME ZONE 'UTC') AND e.evidence_source='AWIN_FEED_PRICE_STATE_V1' AND e.evidence_observed_at<=$3::timestamptz AT TIME ZONE 'UTC' AND o.last_seen_at<=$3::timestamptz AT TIME ZONE 'UTC' AND c.catalog_state='CATALOG_ELIGIBLE'",[m.offer_id,m.projection_id,observedAt]);
+   const gate=await db.query("SELECT count(*)::int n FROM public.offers o JOIN public.offer_promotion_evidence e ON e.offer_id=o.id JOIN public.catalog_search_products c ON c.id=$2 WHERE o.id=$1 AND ((o.active IS TRUE AND o.status='active') OR (o.active IS FALSE AND o.status='paused')) AND o.affiliate_url LIKE 'https://%' AND (o.valid_from IS NULL OR o.valid_from<=$3::timestamptz AT TIME ZONE 'UTC') AND (o.valid_to IS NULL OR o.valid_to>=$3::timestamptz AT TIME ZONE 'UTC') AND e.evidence_source='AWIN_FEED_PRICE_STATE_V1' AND e.evidence_observed_at<=$3::timestamptz AT TIME ZONE 'UTC' AND o.last_seen_at<=$3::timestamptz AT TIME ZONE 'UTC' AND c.catalog_state='CATALOG_ELIGIBLE'",[m.offer_id,m.projection_id,observedAt]);
    if(gate.rows[0].n!==1)throw Error("PRICE_CLONE_COMMERCIAL_GATE");
   }
   const type=next.status==="REGULAR_PRICE"?"AWIN_FEED_CURRENT_ONLY":"AWIN_FEED_DISCOUNT";

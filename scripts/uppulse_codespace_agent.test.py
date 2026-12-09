@@ -261,4 +261,22 @@ class IncrementalReadOnlyV143(unittest.TestCase):
   for invalid in ({**pre,"candidateCount":2},{**pre,"catalogWrites":1},{**pre,"automaticWritesAllowed":True}):
    with self.assertRaises(RuntimeError):bridge.safe_refresh_plan({**data,"commercialPreflight":invalid},"17697","53075")
 
+class PriceCloneBatchV144(unittest.TestCase):
+ def test_scope(self):
+  body={"commit":"a"*40,"merchant":"17697","feeds":{"53075":16},"confirm":"APPLY_AUDITED_CLONE"}
+  self.assertEqual(bridge.parse("ATUALIZAR_PRECOS_AWIN_CLONE",json.dumps(body)),body)
+  for invalid in ({**body,"command":"id"},{**body,"confirm":"yes"},{**body,"feeds":{"53075":True}},{**body,"feeds":{"$(id)":16}}):
+   with self.assertRaises(ValueError):bridge.parse("ATUALIZAR_PRECOS_AWIN_CLONE",json.dumps(invalid))
+  with patch.object(bridge,"catalog_database",return_value=("wrong","127.0.0.1","5435","postgres","u","p",1,1)),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):bridge.execute("ATUALIZAR_PRECOS_AWIN_CLONE",body)
+   snapshot.assert_not_called()
+ def test_safe_result(self):
+  args={"merchant":"17697","feeds":{"53075":16,"53089":39}}
+  report={"mode":"AUDITED_CLONE_PRICE_BATCH","merchant":"17697","backupVerified":True,"published":0,"results":[{"feed":"53075","expected":16,"state":"APPLIED","changed":16},{"feed":"53089","expected":39,"state":"BLOCKED","changed":0,"reason":"PRICE_CLONE_COMMERCIAL_GATE","secret":"DO_NOT_RETURN"}]}
+  result=bridge.safe_price_batch(report,args)
+  self.assertEqual(result["catalogWrites"],16)
+  self.assertEqual(result["status"],"PARTIAL_OR_BLOCKED")
+  self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
+  with self.assertRaises(RuntimeError):bridge.safe_price_batch({**report,"backupVerified":False},args)
+
 if __name__=="__main__":unittest.main()
