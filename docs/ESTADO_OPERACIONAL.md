@@ -11,3 +11,6 @@ Clone auditado #195: 36.366 produtos, 104.864 ofertas, 20.604 linhas de projeç�
 - Concluir atualização incremental real Dafiti (preços, estoque, novos produtos), validar em pré-produção e publicar atomicamente sem parar o site. Infraestrutura permanente, DNS e produção só com autorização.
 
 Histórico em archive/uppulse-pre-limpeza-20261208. Contrato: docs/arquitetura/UPPULSE_OPERACAO_CONTINUA.md. Produção: docs/public/PRODUCTION-RELEASE.md.
+
+## 08/12/2026 — preview MAIN
+main promovida para 0c589835, CI 48202432735/48202432617/48202432693 aprovados. Ponte 1.4.6 instalada; #198 aceitou, compilou e falhou no start por SESSION_SECRET ausente. Correção exclusivamente para preview 5016 read-only no clone 127.0.0.1:5436: chave aleatória por processo, sem modificar exigência de produção; não precisa reinstalar ponte. Novo SHA deve passar CI e ser solicitado via PREVIEW main. #197 confirmou 5 arquivos locais de pesquisa IA modificados, não sobrescritos. Não declarar 5016 disponível antes de HTTP e API real.

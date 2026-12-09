@@ -8,6 +8,7 @@ import express, {
 } from "express";
 
 import { registerRoutes } from "./routes";
+import {initializePreviewSessionSecret} from "./auth/previewSession";
 import {assertProductionReleaseConfig,createProductionReleaseBoundary,isProductionRelease} from "./publicCatalog/productionRelease";
 
 export function log(message: string, source = "express") {
@@ -70,6 +71,7 @@ app.use((req, res, next) => {
 export default async function runApp(
   setup: (app: Express, server: Server) => Promise<void>,
 ) {
+  initializePreviewSessionSecret();
   assertProductionReleaseConfig();
   const server = await registerRoutes(app);
 
