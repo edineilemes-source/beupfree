@@ -1,0 +1,22 @@
+name: UpPulse production dependency security
+on:
+  push:
+    branches: [homolog/uppulse-consolidado-20261201]
+    paths:
+      - package.json
+      - package-lock.json
+      - .github/workflows/uppulse-production-security.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Runtime dependencies (high and critical gate)
+        run: npm audit --omit=dev --audit-level=high

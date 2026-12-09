@@ -1,0 +1,50 @@
+name: UpPulse homologacao consolidada
+on:
+  push:
+    branches:
+      - homolog/uppulse-consolidado-20261201
+  pull_request:
+    branches:
+      - feat/uppulse-missao10-supercatalogo
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  consolidado:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout verified GitHub commit
+        uses: actions/checkout@v4
+      - name: Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Static restricted bridge and bootstrap checks
+        run: |
+          python3 -m py_compile scripts/uppulse_codespace_agent.py scripts/uppulse_codespace_agent.test.py scripts/awin-price-clone-batch.py
+          python3 scripts/uppulse_codespace_agent.test.py
+          bash -n scripts/uppulse_bridge_install.sh
+          bash -n scripts/uppulse_homolog_activate.sh
+          bash -n scripts/uppulse_homolog_autoresume_5015.sh
+          bash -n scripts/uppulse_homolog_autostart_install.sh
+          python3 scripts/uppulse_homolog_autostart.test.py
+      - name: Dependencies from lockfile
+        run: npm ci
+      - name: TypeScript
+        run: npm run check
+      - name: Consolidation and legacy regressions
+        run: |
+          node --import tsx --test client/src/lib/homologationSuite.test.ts scripts/uppulse-homolog-contract.test.ts \
+            shared/product-knowledge/compiler.test.ts \
+            shared/product-knowledge/shadow.test.ts \
+            shared/product-knowledge/brand-policy.test.ts \
+            shared/product-knowledge/sports-taxonomy.test.ts \
+            client/src/lib/sportsFilterContract.test.ts \
+            server/publicCatalog/operational.test.ts \
+            server/catalogSearchProjection/repository.test.ts
+      - name: Complete unit suite
+        run: npm run test:unit
+      - name: Production build
+        run: npm run build

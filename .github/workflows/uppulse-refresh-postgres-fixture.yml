@@ -1,0 +1,47 @@
+name: UpPulse refresh PostgreSQL 17 fixture
+on:
+  push:
+    branches: [homolog/uppulse-consolidado-20261201]
+    paths:
+      - scripts/awin-refresh-postgres-fixture.ts
+      - scripts/awin-refresh-plan.ts
+      - server/integrations/awin/incrementalStaging.ts
+      - scripts/sql/uppulse-preproduction-price-stage.sql
+      - server/integrations/awin/refreshIdentityAudit.ts
+      - server/integrations/awin/refreshCommercialAudit.ts
+      - server/integrations/awin/refreshPriceRehearsal.ts
+      - server/catalogSearchProjection/builder.ts
+      - server/integrations/awin/operationalCatalog.ts
+      - .github/workflows/uppulse-refresh-postgres-fixture.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: synthetic-fixture-only
+          POSTGRES_DB: uppulse_refresh_fixture
+        ports:
+          - 5549:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d uppulse_refresh_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Real PostgreSQL read-only contract (synthetic data only)
+        env:
+          UPPULSE_REFRESH_FIXTURE_DATABASE_URL: postgresql://fixture:synthetic-fixture-only@127.0.0.1:5549/uppulse_refresh_fixture
+        run: node --import tsx scripts/awin-refresh-postgres-fixture.ts

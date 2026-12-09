@@ -2,6 +2,7 @@ import {normalizeAttributeText} from "../attribute-extraction/normalization";
 import {COLOR_DICTIONARY} from "../attribute-extraction/dictionaries/colors";
 import {colorSelection} from "../colorTaxonomy";
 import {BRAND_VOCABULARY,FAMILY_VOCABULARY,PRODUCT_KNOWLEDGE_VERSION} from "./vocabulary";
+import {findSelectedBrandFromField} from "./brand-policy";
 
 type Status="CANDIDATE"|"PARTIAL"|"REVIEW"|"UNRECOGNIZED";
 export interface CompiledName {
@@ -46,14 +47,22 @@ function locate(s:ParseState,parts:string[],after=0):number {
 }
 function extractFromTokens(raw:string,sourceBrand?:string|null){
  const s:ParseState={tokens:tokenize(raw),used:new Set(),warnings:[]};
- const titleBrands=BRAND_VOCABULARY.filter(b=>b.aliases.some(alias=>locate(s,tokenize(alias))>=0));
- const declared=sourceBrand
-   ? BRAND_VOCABULARY.find(b=>b.aliases.some(a=>normalize(a)===normalize(sourceBrand)))??null
+ const titleBrands=BRAND_VOCABULARY.filter(b=>b.titleAliases.some(
+  alias=>locate(s,tokenize(alias))>=0
+ ));
+ // The merchant's structured brand has stronger authority than free text.
+ // "On", "Six" and "361" are intentionally source-only as bare title tokens.
+ const approvedSource=findSelectedBrandFromField(sourceBrand);
+ const declared=approvedSource
+   ? BRAND_VOCABULARY.find(b=>b.canonical===approvedSource.canonical)??null
    : null;
+ if(sourceBrand?.trim()&&!declared)s.warnings.push("SOURCE_BRAND_NOT_SELECTED");
  if(titleBrands.length>1)s.warnings.push("BRAND_CONFLICT_IN_TITLE");
  if(declared&&titleBrands.length&&titleBrands.some(b=>b.canonical!==declared.canonical))
   s.warnings.push("BRAND_CONFLICT_WITH_SOURCE");
- const brand=declared??(titleBrands.length===1?titleBrands[0]:null);
+ const brand=sourceBrand?.trim()
+   ? declared
+   : titleBrands.length===1?titleBrands[0]:null;
  if(brand){
   const matched=brand.aliases.map(a=>({tokens:tokenize(a),name:a}))
    .sort((a,b)=>b.tokens.length-a.tokens.length)

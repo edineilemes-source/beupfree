@@ -1,0 +1,35 @@
+name: UpPulse Product Knowledge Shadow V2
+on:
+  push:
+    branches: [feat/uppulse-compilador-shadow-v2-20261130]
+    paths:
+      - 'shared/product-knowledge/**'
+      - 'scripts/product-knowledge-shadow*.ts'
+      - 'server/integrations/awin/csv.ts'
+      - 'server/integrations/awin/input.ts'
+      - 'package.json'
+      - '.github/workflows/uppulse-knowledge-shadow-v2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  v2-shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: TypeScript
+        run: npm run check
+      - name: Read-only shadow safety tests
+        run: node --import tsx --test shared/product-knowledge/compiler.test.ts shared/product-knowledge/shadow.test.ts
+      - name: AWIN CSV fixture smoke, no database
+        run: npm run knowledge:shadow -- --file=server/integrations/awin/fixtures/sample.csv --max-rows=20
+      - name: Full unit suite
+        run: npm run test:unit
+      - name: Build
+        run: npm run build

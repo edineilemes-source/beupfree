@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOperationalPublicCatalogHandlers } from "./operational";
+import { createOperationalPublicCatalogHandlers,operationalFilters,publicFacets } from "./operational";
 
 const row={product_id:"p1",product_name:"Tênis",primary_image_url:"https://img.test/x",normalized_colors:["preto"],brand_raw:"Marca",brand_normalized:"marca",universe:"CALCADOS",representative_offer_id:"o1",current_price:"80",previous_price:"100",discount_percent:20,affiliate_url:"https://affiliate.test/x",merchant_name:"Loja",source_updated_at:new Date("2026-09-02T00:00:00Z")};
 const repo:any={async listProducts(filters:any){repo.filters=filters;return[row]},async countProducts(){return 1},async getProduct(id:string){return id==="p1"?[row]:[]},async getOffer(id:string){return id==="o1"?row:null},async getFacets(){return{}}};
@@ -86,4 +86,114 @@ test("Olympikus entra automaticamente no filtro Loja quando a projeção contém
   assert.equal(res.body.products[0].bestOffer.marketplaceName,"Olympikus");
   assert.equal(res.body.products[0].brand.name,"Olympikus");
  }finally{disable()}
+});
+
+test("V2 sports filter forwards only approved activity codes, preserving football variants",()=>{
+ const result=operationalFilters({modalidade:"Futebol de Campo,Futebol Society,Futebol de Salão (Futsal),Corrida e Caminhada"});
+ assert.deepEqual(result.activities,[
+  "FOOTBALL","SOCCER","FUTEBOL_SOCIETY","SOCCER_SOCIETY","FUTSAL","RUNNING","WALKING"
+ ]);
+ assert.equal(result.impossible,false);
+ assert.deepEqual(operationalFilters({modalidade:"Futebol de Salão (Futsal)"}).activities,["FUTSAL"]);
+ assert.deepEqual(operationalFilters({modalidade:"Futebol de Campo"}).activities,["FOOTBALL","SOCCER"]);
+});
+test("API cannot silently turn unsupported Golfe/Casual/fake sports into an unrestricted catalog",()=>{
+ for(const name of ["Golfe","Casual","Esporte Inventado","Futebol"]){
+  const selected=operationalFilters({modalidade:name});
+  assert.equal(selected.impossible,true,name);
+  assert.deepEqual(selected.activities,[],name);
+ }
+});
+test("API facets expose exactly the owner sport list, even if raw codes include unknown categories",()=>{
+ const facets=publicFacets({total:100,activities:[
+  {value:"FUTSAL",count:4},{value:"FOOTBALL",count:6},
+  {value:"RUNNING",count:3},{value:"WALKING",count:7},
+  {value:"LIFESTYLE",count:50},{value:"GOLF",count:2},
+  {value:"TENNIS",count:2},{value:"PADEL",count:1}
+ ]});
+ assert.equal(facets.modalidades.length,21);
+ assert.equal(facets.modalidades.find(x=>x.label==="Futebol de Campo")?.count,6);
+ assert.equal(facets.modalidades.find(x=>x.label==="Futebol de Salão (Futsal)")?.count,4);
+ assert.equal(facets.modalidades.find(x=>x.label==="Futebol Society")?.count,0);
+ assert.equal(facets.modalidades.find(x=>x.label==="Corrida e Caminhada")?.count,10);
+ assert.equal(facets.modalidades.find(x=>x.label==="Tennis")?.count,2);
+ assert.equal(facets.modalidades.find(x=>x.label==="Esportes com Raquete")?.count,1);
+ assert.ok(!facets.modalidades.some(x=>["Golfe","Casual","Padel","Futebol"].includes(x.label)));
+});
+
+test("37-brand preview limits request scope, canonical facets and excludes old brands",async()=>{
+ enable();process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY="true";
+ try{
+  const chosen={...row,brand_raw:"Olimpikus",brand_normalized:"olimpikus"};
+  const mocked:any={
+   async listProducts(f:any){mocked.applied=f;return[chosen]},
+   async countProducts(){return 1},
+   async getFacets(){return{
+    brands:[{value:"Olympikus",count:4},{value:"Olimpikus",count:6},
+      {value:"Marcas aleatorias",count:999},{value:"Nike",count:2}],
+    activities:[{value:"RUNNING",count:1},{value:"GOLF",count:50}],
+   }},
+   async getProduct(id:string){return id==="approved"?[chosen]:[row]},
+   async getOffer(id:string){return id==="approved"?{...chosen,affiliate_url:"https://affiliate.test/x"}:row},
+  };
+  const handlers=createOperationalPublicCatalogHandlers(()=>mocked);
+  const result=response();
+  await handlers.list(request({marca:"Olympikus"}),result,()=>assert.fail());
+  assert.equal(mocked.applied.selectedBrandsOnly,true);
+  assert.equal(result.body.selectedBrandPolicy,true);
+  assert.equal(result.body.products[0].brand.name,"Olympikus");
+  assert.equal(result.body.facets.brands.length,37);
+  assert.equal(result.body.facets.brands.find((x:any)=>x.label==="Olympikus")?.count,10);
+  assert.equal(result.body.facets.brands.find((x:any)=>x.label==="Nike")?.count,2);
+  assert.equal(result.body.facets.brands.find((x:any)=>x.label==="Salomon")?.count,0);
+  assert.ok(!result.body.facets.brands.some((x:any)=>x.label==="Marcas aleatorias"));
+  assert.equal(result.body.facets.modalidades.length,21);
+  assert.ok(!result.body.facets.modalidades.some((x:any)=>x.label==="Golfe"));
+  const forbidden=response();
+  await handlers.detail(request({},{id:"forbidden"}),forbidden,()=>assert.fail());
+  assert.equal(forbidden.statusCode,404);
+  const forbiddenClick=response();
+  await handlers.click(request({},{offerId:"forbidden"}),forbiddenClick,()=>assert.fail());
+  assert.equal(forbiddenClick.statusCode,404);
+  const approved=response();
+  await handlers.detail(request({},{id:"approved"}),approved,()=>assert.fail());
+  assert.equal(approved.body.brand.name,"Olympikus");
+ }finally{
+  delete process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY;
+  disable();
+ }
+});
+test("37-brand source allowlist is not applied to normal operational catalog",()=>{
+ delete process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY;
+ assert.notEqual(operationalFilters({}).selectedBrandsOnly,true);
+ const facets=publicFacets({brands:[{value:"Fora da lista",count:1}]});
+ assert.deepEqual(facets.brands,[{label:"Fora da lista",count:1}]);
+});
+
+test("existing installed preview agent automatically activates 37-brand policy only on pinned 5015",()=>{
+ const saved={port:process.env.PORT,sha:process.env.UPPULSE_PREVIEW_SOURCE_SHA,
+  origin:process.env.UPPULSE_PUBLIC_CATALOG_SOURCE,
+  optIn:process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY};
+ try{
+  delete process.env.UPPULSE_PREVIEW_BRAND_POLICY_ONLY;
+  process.env.PORT="5015";
+  process.env.UPPULSE_PREVIEW_SOURCE_SHA="b".repeat(40);
+  process.env.UPPULSE_PUBLIC_CATALOG_SOURCE="operational";
+  assert.equal(operationalFilters({}).selectedBrandsOnly,true);
+  process.env.PORT="5013";
+  assert.equal(operationalFilters({}).selectedBrandsOnly,false);
+  process.env.PORT="5015";
+  delete process.env.UPPULSE_PREVIEW_SOURCE_SHA;
+  assert.equal(operationalFilters({}).selectedBrandsOnly,false);
+  process.env.UPPULSE_PREVIEW_SOURCE_SHA="not-a-commit";
+  assert.equal(operationalFilters({}).selectedBrandsOnly,false);
+ }finally{
+  for(const [k,v] of Object.entries({
+   PORT:saved.port,UPPULSE_PREVIEW_SOURCE_SHA:saved.sha,
+   UPPULSE_PUBLIC_CATALOG_SOURCE:saved.origin,
+   UPPULSE_PREVIEW_BRAND_POLICY_ONLY:saved.optIn,
+  })){
+   if(v===undefined)delete process.env[k]; else process.env[k]=v;
+  }
+ }
 });

@@ -44,4 +44,254 @@ class BridgeContract(unittest.TestCase):
  def test_explicit_fixed_branch_and_allowed_ports(self):
   self.assertEqual(bridge.BRANCH,"feat/uppulse-missao10-supercatalogo")
   self.assertEqual(bridge.PORTS,{5011,5012,5013,5014,5015})
+ def test_preview_37_is_branch_pinned_sha_and_only_port_5015(self):
+  sha="b"*40
+  correct={"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5015,"profile":"basic"}
+  self.assertEqual(bridge.parse("PREVIEW",json.dumps(correct)),correct)
+  for malicious in [
+   {"commit":sha,"branch":"main","port":5015},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5013},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5011},
+   {"commit":sha,"branch":bridge.AUDIT_BRANCH,"port":5015},
+   {"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5015,"command":"git reset --hard"},
+   {"commit":"not-sha","branch":bridge.PREVIEW_37_BRANCH,"port":5015},
+  ]:
+   with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(malicious))
+  self.assertEqual(bridge.parse("PREVIEW",json.dumps({"commit":sha,"port":5011})),{"commit":sha,"port":5011})
+  with self.assertRaises(ValueError):
+   bridge.snapshot(sha,"main")
+ def test_preview_37_calls_isolated_snapshot_with_pinned_branch(self):
+  from pathlib import Path
+  sha="b"*40
+  fake=Path("/tmp/up-pinned-preview-37-test")
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17-audit","127.0.0.1","5436",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"own",return_value=None), \
+   patch.object(bridge,"cmd",return_value=""), \
+   patch.object(bridge,"snapshot",return_value=fake) as snapshot, \
+   patch.object(bridge,"validate",side_effect=RuntimeError("TEST_FAILS")), \
+   patch.object(bridge.shutil,"rmtree") as rm:
+   with self.assertRaisesRegex(RuntimeError,"TEST_FAILS"):
+    bridge.serve(sha,5015,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_called_once_with(sha,bridge.PREVIEW_37_BRANCH)
+   rm.assert_called_once_with(fake,ignore_errors=True)
+ def test_preview_37_rejects_wrong_db_clone_and_port_without_services(self):
+  sha="b"*40
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17","127.0.0.1","5435",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):
+    bridge.serve(sha,5015,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_not_called()
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_37_PORT_NOT_ALLOWED"):
+    bridge.serve(sha,5013,"basic",bridge.PREVIEW_37_BRANCH)
+   snapshot.assert_not_called()
+ def test_unified_homolog_branch_locked_to_port_5015_and_validated_sha(self):
+  sha="c"*40
+  for action,body in [
+   ("PREVIEW",{"commit":sha,"port":5015,"profile":"basic","branch":bridge.HOMOLOG_BRANCH}),
+   ("VALIDAR",{"commit":sha,"profile":"unit","branch":bridge.HOMOLOG_BRANCH}),
+  ]:
+   self.assertEqual(bridge.parse(action,json.dumps(body)),body)
+  for body in [
+   {"commit":sha,"port":5013,"branch":bridge.HOMOLOG_BRANCH},
+   {"commit":sha,"port":5011,"branch":bridge.HOMOLOG_BRANCH},
+   {"commit":sha,"port":5015,"branch":"main"},
+   {"commit":sha,"port":5015,"branch":bridge.AUDIT_BRANCH},
+   {"commit":sha,"port":5015,"branch":bridge.HOMOLOG_BRANCH,"command":"rm -rf /"},
+  ]:
+   with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(body))
+  with self.assertRaises(ValueError):
+   bridge.parse("VALIDAR",json.dumps({"commit":sha,"branch":"main"}))
+ def test_worktree_audit_empty_args_only_and_no_local_modification(self):
+  self.assertEqual(bridge.parse("AUDITAR_WORKTREE","{}"),{})
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_WORKTREE",'{"include_contents":true}')
+  calls=[]
+  def cmd(argv,**kwargs):
+   calls.append(argv)
+   if argv[:3]==["git","rev-parse","HEAD"]:return "a"*40
+   if argv[:3]==["git","ls-remote","origin"]:return "b"*40+"\trefs/heads/feat/uppulse-missao10-supercatalogo"
+   if argv[:3]==["git","status","--porcelain=v1"]:
+    return chr(10).join([" M client/src/App.tsx","?? .env.local","?? scripts/local_patch.ts"])
+   raise RuntimeError("UNKNOWN_COMMAND")
+  with patch.object(bridge,"cmd",side_effect=cmd):
+   result=bridge.execute("AUDITAR_WORKTREE",{})
+   self.assertIn("changed_tracked=1",result)
+   self.assertIn("untracked=2",result)
+   self.assertIn("client/src/App.tsx",result)
+   self.assertIn("scripts/local_patch.ts",result)
+   self.assertNotIn(".env.local",result)
+   self.assertIn("<sensitive-name-hidden>",result)
+   self.assertTrue(all(argv[0]=="git" for argv in calls))
+   self.assertFalse(any("checkout" in argv or "reset" in argv or "clean" in argv for argv in calls))
+ def test_unified_homolog_uses_verified_clone_before_preview_snapshot(self):
+  sha="c"*40
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17","127.0.0.1","5435",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):
+    bridge.serve(sha,5015,"basic",bridge.HOMOLOG_BRANCH)
+   snapshot.assert_not_called()
+ def test_unified_homolog_name_audit_runs_only_pinned_read_only_branch(self):
+  sha="c"*40
+  body={"commit":sha,"branch":bridge.HOMOLOG_BRANCH}
+  self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps(body)),body)
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha,"branch":"main"}))
+  with self.assertRaises(ValueError):
+   bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha,"branch":bridge.PREVIEW_37_BRANCH}))
+ def test_name_audit_requires_exact_sha_and_no_user_commands(self):
+  sha="b"*40
+  self.assertEqual(bridge.parse("AUDITAR_NOMES",json.dumps({"commit":sha})),{"commit":sha})
+  for bad in (
+   "{}",'{"commit":"../workspaces"}',
+   json.dumps({"commit":sha,"sql":"DELETE FROM products"}),
+   json.dumps({"commit":sha,"branch":"main"}),
+   json.dumps({"commit":sha,"maxRows":999999}),
+  ):
+   with self.assertRaises(ValueError):bridge.parse("AUDITAR_NOMES",bad)
+ def test_name_audit_rejects_any_non_audited_database_before_snapshot(self):
+  old=("beupfree-catalog-pg17","127.0.0.1","5435","uppulse_catalog",
+       "postgres","secret",33520,102018)
+  with patch.object(bridge,"catalog_database",return_value=old), \
+       patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):
+    bridge.execute("AUDITAR_NOMES",{"commit":"b"*40})
+   snapshot.assert_not_called()
+ def test_name_audit_only_returns_aggregate_even_when_report_contains_raw_secret(self):
+  from types import SimpleNamespace
+  from pathlib import Path
+  sha="b"*40
+  answer={
+   "status":"AUDIT_COMPLETE","mode":"READ_ONLY_RAW_FEED_SHADOW",
+   "masterWrites":0,"offerWrites":0,"published":0,"sampleOnly":True,
+   "sampledMerchants":1,"inspected":2,"totalStatuses":{
+    "CANDIDATE":1,"PARTIAL":0,"REVIEW":0,"UNRECOGNIZED":1},
+   "merchants":[{
+    "merchant":"Loja Teste","scanned":2,"statuses":{
+     "CANDIDATE":1,"PARTIAL":0,"REVIEW":0,"UNRECOGNIZED":1},
+    "topUnreviewedTerms":[{"value":"kr7","count":1}],
+    "rawSecret":"SHOULD_NOT_APPEAR"
+   }],
+  }
+  def fake_run(argv,**kw):
+   self.assertEqual(argv,["node","--import","tsx","scripts/product-knowledge-db-shadow.ts"])
+   self.assertEqual(kw["env"]["UPPULSE_KNOWLEDGE_SHADOW_READ_ONLY"],"1")
+   self.assertNotIn("DATABASE_URL",kw["env"])
+   return SimpleNamespace(returncode=0,stdout=json.dumps(answer),stderr="")
+  with patch.object(bridge,"catalog_database",return_value=(
+   "beupfree-catalog-pg17-audit","127.0.0.1","5436",
+   "uppulse_catalog","postgres","secret",33520,102018
+  )),patch.object(bridge,"snapshot",return_value=Path("/tmp/testing-upulse")) as snapshot, \
+   patch.object(bridge,"validate",return_value="PASSED"), \
+   patch.object(bridge,"db_url",return_value="postgresql://secret"), \
+   patch.object(bridge.subprocess,"run",side_effect=fake_run), \
+   patch.object(bridge.shutil,"rmtree"):
+   message=bridge.execute("AUDITAR_NOMES",{"commit":sha})
+   snapshot.assert_called_once_with(sha,bridge.AUDIT_BRANCH)
+   self.assertIn("kr7",message)
+   self.assertNotIn("SHOULD_NOT_APPEAR",message)
+   self.assertNotIn("postgresql://secret",message)
+ def test_feed_audit_accepts_only_pinned_sha_and_numeric_merchant(self):
+  body={"commit":"a"*40,"merchant":"17697"}
+  self.assertEqual(bridge.parse("AUDITAR_FEEDS_AWIN",json.dumps(body)),body)
+  for patch in ({"merchant":"1;id"},{"commit":"main"},{"url":"https://example.com"},{"secret":"abc"},{"directory":"/tmp"}):
+   with self.assertRaises(ValueError):bridge.parse("AUDITAR_FEEDS_AWIN",json.dumps({**body,**patch}))
+
+class AwinRefreshBridgeContract(unittest.TestCase):
+ def test_fixed_actions_and_parameters(self):
+  diag={"merchant":"17697"}
+  plan={"commit":"a"*40,"merchant":"17697","feed":"53075"}
+  self.assertEqual(bridge.parse("DIAGNOSTICAR_FEEDS_AWIN",json.dumps(diag)),diag)
+  self.assertEqual(bridge.parse("PLANEJAR_ATUALIZACAO_AWIN",json.dumps(plan)),plan)
+  for action,body in (("DIAGNOSTICAR_FEEDS_AWIN",{**diag,"path":"/tmp/a"}),("PLANEJAR_ATUALIZACAO_AWIN",{**plan,"sql":"DELETE FROM offers"}),("PLANEJAR_ATUALIZACAO_AWIN",{**plan,"feed":"$(id)"})):
+   with self.assertRaises(ValueError):bridge.parse(action,json.dumps(body))
+ def test_monitor_results_never_disclose_urls_or_secrets(self):
+  row={"merchant":"17697","feed":"53075","state":"BLOCKED_DOWNLOAD_OR_AUDIT","records":10,"reason":"AWIN_HTTP_403","secret":"DO_NOT_RETURN"}
+  data={"mode":"ACQUISITION_AND_AUDIT_ONLY","catalogWrites":0,"published":0,"results":[row]}
+  self.assertEqual(bridge.safe_awin_results(data,"17697")[0]["reason"],"AWIN_HTTP_403")
+  row["reason"]="https://secret.example/api"
+  self.assertNotIn("secret",json.dumps(bridge.safe_awin_results(data,"17697")))
+  with self.assertRaisesRegex(RuntimeError,"AWIN_NO_MATCHING_ACTIVE_FEEDS"):
+   bridge.safe_awin_results(data,"17698")
+ def test_plan_never_accepts_writes_or_out_of_scope_db(self):
+  with self.assertRaisesRegex(RuntimeError,"REFRESH_PLAN_UNSAFE"):
+   bridge.safe_refresh_plan({"catalogWrites":1},"17697","53075")
+  with patch.object(bridge,"catalog_database",return_value=("wrong","127.0.0.1","5435","postgres","u","p",1,1)),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):
+    bridge.execute("PLANEJAR_ATUALIZACAO_AWIN",{"commit":"a"*40,"merchant":"17697","feed":"53075"})
+   snapshot.assert_not_called()
+ def test_plan_summary_aggregate_only(self):
+  counts={"inspected":3,"newEligible":1,"newExcludedOrReview":1,"unchangedEligible":1,"unchangedExcludedOrReview":0,"commercialChangeCandidate":0,"metadataChangeCandidate":0,"identityChangeReview":0,"existingNoLongerEligible":0,"missingFromCompleteFeed":0,"unresolvedEligible":0}
+  data={"mode":"READ_ONLY_REFRESH_PLAN","complete":True,"catalogWrites":0,"published":0,"automaticDeactivationAllowed":False,"source":{"merchant":"17697","feed":"53075","count":3},"baselineCount":1,"counts":counts,"secret":"DO_NOT_RETURN"}
+  result=bridge.safe_refresh_plan(data,"17697","53075")
+  self.assertEqual(result["counts"],counts)
+  self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
+  data["counts"]["inspected"]=2
+  with self.assertRaisesRegex(RuntimeError,"REFRESH_PLAN_COUNTS_INVALID"):
+   bridge.safe_refresh_plan(data,"17697","53075")
+
+class IncrementalReadOnlyV143(unittest.TestCase):
+ def test_presence_action_strict_scope(self):
+  body={"commit":"a"*40,"merchant":"17697"}
+  self.assertEqual(bridge.parse("PLANEJAR_PRESENCA_AWIN",json.dumps(body)),body)
+  for invalid in ({**body,"feed":"53075"},{**body,"merchant":"17698"},{**body,"command":"id"}):
+   with self.assertRaises(ValueError):bridge.parse("PLANEJAR_PRESENCA_AWIN",json.dumps(invalid))
+  with patch.object(bridge,"catalog_database",return_value=("wrong","127.0.0.1","5435","postgres","u","p",1,1)),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):bridge.execute("PLANEJAR_PRESENCA_AWIN",body)
+   snapshot.assert_not_called()
+ def test_presence_output_only_aggregate_and_closed_partition(self):
+  data={"mode":"MERCHANT_PRESENCE_READ_ONLY","merchant":"17697","complete":True,"automaticDeactivationAllowed":False,"catalogWrites":0,"published":0,"baselineCount":3,"feeds":[{"feed":f,"records":10,"secret":"DO_NOT_RETURN"} for f in ("53075","53089","53091")],"counts":{"presentSameFeed":1,"presentOtherFeed":1,"presentMultipleFeeds":0,"identifierConflict":0,"insufficientIdentity":0,"absentFromAllVerifiedFeeds":1},"secret":"DO_NOT_RETURN"}
+  result=bridge.safe_presence_plan(data,"17697")
+  self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
+  for invalid in ({**data,"catalogWrites":1},{**data,"automaticDeactivationAllowed":True},{**data,"baselineCount":4},{**data,"feeds":data["feeds"][:2]}):
+   with self.assertRaises(RuntimeError):bridge.safe_presence_plan(invalid,"17697")
+ def test_commercial_preflight_summary(self):
+  counts={"inspected":1,"newEligible":0,"newExcludedOrReview":0,"unchangedEligible":0,"unchangedExcludedOrReview":0,"commercialChangeCandidate":1,"metadataChangeCandidate":0,"identityChangeReview":0,"existingNoLongerEligible":0,"missingFromCompleteFeed":0,"unresolvedEligible":0}
+  pc={"sourceReview":0,"notPriceChange":0,"chainReview":0,"baselinePriceMismatch":0,"readyPriceChange":1}
+  pre={"mode":"COMMERCIAL_PRICE_PREFLIGHT_READ_ONLY","candidateCount":1,"counts":pc,"automaticWritesAllowed":False,"catalogWrites":0,"published":0,"secret":"DO_NOT_RETURN"}
+  data={"mode":"READ_ONLY_REFRESH_PLAN","complete":True,"catalogWrites":0,"published":0,"automaticDeactivationAllowed":False,"source":{"merchant":"17697","feed":"53075","count":1},"baselineCount":1,"counts":counts,"commercialPreflight":pre}
+  result=bridge.safe_refresh_plan(data,"17697","53075")
+  self.assertEqual(result["commercialPreflight"]["counts"],pc)
+  self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
+  for invalid in ({**pre,"candidateCount":2},{**pre,"catalogWrites":1},{**pre,"automaticWritesAllowed":True}):
+   with self.assertRaises(RuntimeError):bridge.safe_refresh_plan({**data,"commercialPreflight":invalid},"17697","53075")
+
+class PriceCloneBatchV144(unittest.TestCase):
+ def test_scope(self):
+  body={"commit":"a"*40,"merchant":"17697","feeds":{"53075":16},"confirm":"APPLY_AUDITED_CLONE"}
+  self.assertEqual(bridge.parse("ATUALIZAR_PRECOS_AWIN_CLONE",json.dumps(body)),body)
+  for invalid in ({**body,"command":"id"},{**body,"confirm":"yes"},{**body,"feeds":{"53075":True}},{**body,"feeds":{"$(id)":16}}):
+   with self.assertRaises(ValueError):bridge.parse("ATUALIZAR_PRECOS_AWIN_CLONE",json.dumps(invalid))
+  with patch.object(bridge,"catalog_database",return_value=("wrong","127.0.0.1","5435","postgres","u","p",1,1)),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"AUDIT_VERIFIED_CLONE_REQUIRED"):bridge.execute("ATUALIZAR_PRECOS_AWIN_CLONE",body)
+   snapshot.assert_not_called()
+ def test_safe_result(self):
+  args={"merchant":"17697","feeds":{"53075":16,"53089":39}}
+  report={"mode":"AUDITED_CLONE_PRICE_BATCH","merchant":"17697","backupVerified":True,"published":0,"results":[{"feed":"53075","expected":16,"state":"APPLIED","changed":16},{"feed":"53089","expected":39,"state":"BLOCKED","changed":0,"reason":"PRICE_CLONE_COMMERCIAL_GATE","secret":"DO_NOT_RETURN"}]}
+  result=bridge.safe_price_batch(report,args)
+  self.assertEqual(result["catalogWrites"],16)
+  self.assertEqual(result["status"],"PARTIAL_OR_BLOCKED")
+  self.assertNotIn("DO_NOT_RETURN",json.dumps(result))
+  with self.assertRaises(RuntimeError):bridge.safe_price_batch({**report,"backupVerified":False},args)
+
+class IndependentPreviewLane(unittest.TestCase):
+ def test_readonly_preview_and_status_not_queued_behind_price_job(self):
+  items=[{"number":1,"title":"[UPPULSE-AGENT] ATUALIZAR_PRECOS_AWIN_CLONE","author":{"login":"edineilemes-source"},"body":json.dumps({"commit":"a"*40,"merchant":"17697","feeds":{"53075":16},"confirm":"APPLY_AUDITED_CLONE"})},
+   {"number":2,"title":"[UPPULSE-AGENT] PREVIEW","author":{"login":"edineilemes-source"},"body":json.dumps({"commit":"a"*40,"port":5015,"branch":bridge.HOMOLOG_BRANCH})},
+   {"number":3,"title":"[UPPULSE-AGENT] PREVIEW","author":{"login":"edineilemes-source"},"body":json.dumps({"commit":"a"*40,"port":5013})},
+   {"number":4,"title":"[UPPULSE-AGENT] STATUS","author":{"login":"edineilemes-source"},"body":"{}"}]
+  with patch.object(bridge,"gh",return_value=json.dumps(items)),patch.object(bridge,"seen",return_value=set()),patch.object(bridge,"mark",return_value=True) as mark,patch.object(bridge,"report"),patch.object(bridge,"execute",return_value="ok") as execute:
+   bridge.cycle(True)
+   self.assertEqual([c.args[0] for c in execute.call_args_list],["PREVIEW","STATUS"])
+   self.assertEqual([c.args[0] for c in mark.call_args_list],[2,4])
+   execute.reset_mock();mark.reset_mock()
+   bridge.cycle(False)
+   self.assertEqual([c.args[0] for c in execute.call_args_list],["ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW"])
+   self.assertEqual([c.args[0] for c in mark.call_args_list],[1,3])
+
 if __name__=="__main__":unittest.main()

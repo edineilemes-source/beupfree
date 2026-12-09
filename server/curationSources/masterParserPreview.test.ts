@@ -16,6 +16,10 @@ test("Curadoria chama o parser histórico exato para nome/modelo/versão, sem re
  assert.equal(preview.action,"PREVIEW_ONLY");
  assert.equal(preview.merged,false);
  assert.equal(preview.published,false);
+ assert.equal(preview.compilerV2.proposedName,"Olympikus Corre 4");
+ assert.equal(preview.compilerV2.decision,"PROPOSE_LABEL_ONLY");
+ assert.equal(preview.compilerV2.masterMergeAllowed,false);
+ assert.equal(preview.compilerV2.publishAllowed,false);
 });
 test("ausência de cor/tamanho permanece informação incompleta, nunca dado fabricado",()=>{
  const preview=masterParserPreview({externalIdentityId:"e",productId:"p",

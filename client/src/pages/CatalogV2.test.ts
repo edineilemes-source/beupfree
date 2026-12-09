@@ -22,3 +22,9 @@ test('fallback demo preserva snapshot local, total próprio e isolamento de ofer
  assert.deepEqual(again,first);
  for(const product of first.products){assert.equal(product.demonstrative,true);assert.equal(product.bestOffer?.affiliateUrl,'');}
 });
+
+import {commercialOfferLink} from "../lib/commercialOfferLink";
+test("commercial CTA only accepts valid absolute HTTP(S) merchant URLs",()=>{
+ for(const url of [undefined,null,"","#","/catalogo","javascript:alert(1)","data:text/html,abc","https://user:pass@example.com"])assert.equal(commercialOfferLink(url),null);
+ assert.equal(commercialOfferLink("https://www.awin1.com/cread.php?awinmid=123&awinaffid=456"),"https://www.awin1.com/cread.php?awinmid=123&awinaffid=456");
+});

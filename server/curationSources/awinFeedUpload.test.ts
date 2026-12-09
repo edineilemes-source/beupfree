@@ -56,6 +56,12 @@ test("importação AWIN reconhece a fonte automaticamente e exige sessão admini
   assert.ok(Number.isInteger(report.issuesTotal));
   assert.equal(report.issuesTotal,report.issues.length);
   assert.equal(report.masterSummary.inspected,report.stats.normalized);
+  assert.equal(report.v3Summary.inspected,report.stats.normalized);
+  assert.equal(report.v3Summary.eligible,report.accepted);
+  const v3Url=`http://127.0.0.1:${port}/api/admin/awin-feeds/report/${report.merchant}/${report.feedId}/${report.sha256}/compiler-v3`;
+  const v3Response=await fetch(v3Url);assert.equal(v3Response.status,200);
+  const v3Report=await v3Response.json();assert.equal(v3Report.inspected,report.stats.normalized);assert.equal(v3Report.masterMergeAllowed,false);assert.equal(v3Report.publishAllowed,false);
+  assert.ok(Array.isArray(v3Report.researchQueue));assert.equal(v3Report.researchPolicy.externalRequests,0);assert.equal(v3Report.compilerVersion,report.v3Summary.compilerVersion);
   assert.equal(report.masterSummary.parserVersion,"product-identity-v1.5");
   assert.ok(Array.isArray(report.masterReviews));
   assert.equal(report.masterReviewsTotal,report.masterReviews.length);
