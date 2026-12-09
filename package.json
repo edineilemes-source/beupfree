@@ -27,7 +27,6 @@
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:report": "playwright show-report",
-    "backfill:product-colors": "tsx scripts/backfill-product-colors.ts",
     "db:push": "drizzle-kit push",
     "awin:dry-run": "node --import tsx scripts/awin-feed-dry-run.ts",
     "awin:import": "node --import tsx scripts/awin-import.ts",
