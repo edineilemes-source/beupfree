@@ -59,7 +59,7 @@ class BridgeContract(unittest.TestCase):
    with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(malicious))
   self.assertEqual(bridge.parse("PREVIEW",json.dumps({"commit":sha,"port":5011})),{"commit":sha,"port":5011})
   with self.assertRaises(ValueError):
-   bridge.snapshot(sha,"main")
+   bridge.snapshot(sha,"unapproved-branch")
  def test_preview_37_calls_isolated_snapshot_with_pinned_branch(self):
   from pathlib import Path
   sha="b"*40
@@ -103,8 +103,9 @@ class BridgeContract(unittest.TestCase):
    {"commit":sha,"port":5015,"branch":bridge.HOMOLOG_BRANCH,"command":"rm -rf /"},
   ]:
    with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(body))
+  self.assertEqual(bridge.parse("VALIDAR",json.dumps({"commit":sha,"branch":"main"})),{"commit":sha,"branch":"main"})
   with self.assertRaises(ValueError):
-   bridge.parse("VALIDAR",json.dumps({"commit":sha,"branch":"main"}))
+   bridge.parse("VALIDAR",json.dumps({"commit":sha,"branch":"unapproved-branch"}))
  def test_worktree_audit_empty_args_only_and_no_local_modification(self):
   self.assertEqual(bridge.parse("AUDITAR_WORKTREE","{}"),{})
   with self.assertRaises(ValueError):

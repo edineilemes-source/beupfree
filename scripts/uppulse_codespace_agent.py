@@ -89,6 +89,7 @@ def snapshot(sha,branch=BRANCH):
  with SNAPSHOT_LOCK:
   cmd(["git","fetch","--no-tags","origin",branch])
   remote=cmd(["git","rev-parse","refs/remotes/origin/"+branch])
+  if branch==MAIN_BRANCH and sha!=remote:raise RuntimeError("MAIN_PREVIEW_REQUIRES_CURRENT_SHA")
   cmd(["git","merge-base","--is-ancestor",sha,remote])
  path=pathlib.Path(tempfile.mkdtemp(prefix="uppulse-bridge-",dir="/tmp"))
  try:
