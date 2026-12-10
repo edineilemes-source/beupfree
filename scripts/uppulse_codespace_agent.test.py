@@ -334,4 +334,56 @@ class PlatformIssueFooter(unittest.TestCase):
    execute.assert_not_called()
    self.assertEqual([c.args[0] for c in report.call_args_list],[12])
    self.assertTrue(report.call_args_list[0].args[1].startswith("BLOCKED: BAD_PARAMETERS"))
+class VisualBranchPreview(unittest.TestCase):
+ DB=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog","postgres","secret",33520,102018)
+ def test_visual_branch_is_preview_only_and_locked_to_port_5015(self):
+  sha="d"*40
+  self.assertEqual(bridge.VISUAL_BRANCH,"feat/uppulse-visual-moderno-20261210")
+  correct={"commit":sha,"branch":bridge.VISUAL_BRANCH,"port":5015,"profile":"basic"}
+  self.assertEqual(bridge.parse("PREVIEW",json.dumps(correct)),correct)
+  for action,body in (
+   ("PREVIEW",{"commit":sha,"branch":bridge.VISUAL_BRANCH,"port":5016}),
+   ("PREVIEW",{"commit":sha,"branch":bridge.VISUAL_BRANCH,"port":5013}),
+   ("PREVIEW",{"commit":sha,"branch":bridge.VISUAL_BRANCH,"port":5015,"command":"id"}),
+   ("PREVIEW",{"commit":sha,"branch":"feat/uppulse-visual-moderno-20261211","port":5015}),
+   ("PREVIEW",{"commit":sha,"branch":bridge.VISUAL_BRANCH+"x","port":5015}),
+   ("PREVIEW",{"commit":"not-sha","branch":bridge.VISUAL_BRANCH,"port":5015}),
+   ("VALIDAR",{"commit":sha,"profile":"unit","branch":bridge.VISUAL_BRANCH}),
+   ("AUDITAR_NOMES",{"commit":sha,"branch":bridge.VISUAL_BRANCH})):
+   with self.assertRaises(ValueError):bridge.parse(action,json.dumps(body))
+ def test_existing_branch_rules_are_unchanged(self):
+  sha="d"*40
+  self.assertEqual(bridge.PRODUCTION_LIKE_BRANCHES,{bridge.MAIN_BRANCH,bridge.VISUAL_BRANCH})
+  for body in ({"commit":sha,"branch":"main","port":5015},{"commit":sha,"branch":bridge.AUDIT_BRANCH,"port":5015}):
+   with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps(body))
+  with self.assertRaisesRegex(RuntimeError,"MAIN_PREVIEW_BRANCH_REQUIRED"):bridge.serve(sha,5016,"basic",bridge.VISUAL_BRANCH)
+ def test_visual_branch_requires_verified_clone_and_port_before_any_snapshot(self):
+  sha="d"*40
+  wrong=("beupfree-catalog-pg17","127.0.0.1","5435","uppulse_catalog","postgres","secret",33520,102018)
+  with patch.object(bridge,"catalog_database",return_value=wrong),patch.object(bridge,"snapshot") as snapshot:
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_VERIFIED_CLONE_REQUIRED"):bridge.serve(sha,5015,"basic",bridge.VISUAL_BRANCH)
+   with self.assertRaisesRegex(RuntimeError,"PREVIEW_37_PORT_NOT_ALLOWED"):bridge.serve(sha,5013,"basic",bridge.VISUAL_BRANCH)
+   snapshot.assert_not_called()
+ def test_visual_branch_runs_like_main_build_start_readonly_demo_vitrine(self):
+  import tempfile
+  from pathlib import Path
+  sha="d"*40
+  fake=Path(tempfile.mkdtemp(prefix="up-visual-test-"))
+  seen={}
+  def popen(args,**kw):
+   seen["args"]=args;seen["env"]=kw["env"]
+   raise RuntimeError("STOP_AFTER_START")
+  with tempfile.TemporaryDirectory() as state,patch.object(bridge,"S",Path(state)), \
+   patch.object(bridge,"catalog_database",return_value=self.DB),patch.object(bridge,"own",return_value=None), \
+   patch.object(bridge,"cmd",return_value="") as cmd,patch.object(bridge,"snapshot",return_value=fake) as snapshot, \
+   patch.object(bridge,"validate"),patch.object(bridge.subprocess,"Popen",side_effect=popen):
+   with self.assertRaisesRegex(RuntimeError,"STOP_AFTER_START"):bridge.serve(sha,5015,"basic",bridge.VISUAL_BRANCH)
+  snapshot.assert_called_once_with(sha,bridge.VISUAL_BRANCH)
+  self.assertIn((["npm","run","build"],),[c.args for c in cmd.call_args_list])
+  self.assertEqual(seen["args"],["npm","run","start"])
+  env=seen["env"]
+  self.assertEqual((env["PORT"],env["PUBLIC_DEMO_MODE"],env["PGOPTIONS"],env["UPPULSE_CURATOR_TEST_NO_AUTH"],env["UPPULSE_CURATOR_AUTO_PUBLISH"],env["RESEARCH_PAID_ENABLED"]),
+   ("5015","true","-c default_transaction_read_only=on","false","false","false"))
+  self.assertEqual((env["VITE_UPPULSE_37_PREVIEW"],env["UPPULSE_PRODUCTION_RELEASE"]),("false","false"))
+  import shutil;shutil.rmtree(fake,ignore_errors=True)
 if __name__=="__main__":unittest.main()
