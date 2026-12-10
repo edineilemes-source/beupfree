@@ -3,7 +3,7 @@ import CatalogAssistant from "@/components/CatalogAssistant";
 import { Input } from "@/components/ui/input";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
-import { NEON, DARK, DARK_NAV, alpha } from "@/lib/brand";
+import { NEON, DARK } from "@/lib/brand";
 import logoUrl from "@assets/logo_uppulse_hd_transparent.png";
 import FavoritesDrawer from "@/components/FavoritesDrawer";
 import { useFavorites } from "@/context/FavoritesContext";
@@ -60,14 +60,7 @@ export default function Header() {
     <header className="sticky top-0 z-50">
       {/* Main header */}
       <div className="relative overflow-hidden" style={{ backgroundColor: DARK }}>
-        {/* diagonal green streaks */}
-        <div
-          className="pointer-events-none absolute inset-0 opacity-50"
-          style={{
-            background: `linear-gradient(115deg, transparent 50%, ${alpha(NEON, 0.08)} 54%, transparent 58%), linear-gradient(115deg, transparent 66%, ${alpha(NEON, 0.06)} 70%, transparent 74%), linear-gradient(115deg, transparent 82%, ${alpha(NEON, 0.05)} 86%, transparent 90%)`,
-          }}
-        />
-        <div className="relative flex w-full flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4">
+        <div className="relative mx-auto flex w-full max-w-[1500px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2 md:px-6">
           {/* Logo */}
           <Link href="/">
             <div
@@ -77,7 +70,10 @@ export default function Header() {
               <img
                 src={logoUrl}
                 alt="UpPulse"
-                className="h-24 w-auto sm:h-32 md:h-40"
+                className="h-14 w-auto sm:h-16 md:h-[72px]"
+                width={161}
+                height={72}
+                fetchPriority="high"
                 data-testid="img-logo"
               />
             </div>
@@ -92,8 +88,8 @@ export default function Header() {
             <Input
               type="search"
               aria-label="Buscar produtos"
-              placeholder="Buscar produtos..."
-              className="h-11 w-full rounded-full border bg-white/5 pl-5 pr-12 text-white placeholder:text-white/50"
+              placeholder="Buscar tênis, marca ou esporte..."
+              className="h-11 w-full rounded-full border bg-white/10 pl-5 pr-12 text-white placeholder:text-white/60 focus-visible:bg-white/15"
               style={{ borderColor: SEARCH_BORDER }}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -196,13 +192,13 @@ export default function Header() {
         </div>
       </div>
 
-      {/* Dark green nav */}
-      <nav style={{ backgroundColor: DARK_NAV }}>
-        <div className="flex w-full flex-wrap items-center justify-center gap-x-6 gap-y-1 px-4 py-3 text-[13px] font-semibold uppercase tracking-wide sm:justify-between sm:gap-x-4 md:px-8">
+      {/* Light nav */}
+      <nav className="border-b bg-white shadow-sm">
+        <div className="mx-auto flex w-full max-w-[1500px] items-center gap-x-1 overflow-x-auto px-3 py-1 text-[13px] font-semibold tracking-wide md:px-5">
           {NAV.map((item) => (
             <Link key={item.label} href={item.href}>
               <span
-                className="cursor-pointer text-white/85"
+                className="inline-block cursor-pointer whitespace-nowrap rounded-md px-3 py-2 text-foreground/80 transition-colors hover:bg-primary/10 hover:text-primary"
                 data-testid={`link-${item.label.toLowerCase()}`}
               >
                 {item.label}
@@ -211,8 +207,7 @@ export default function Header() {
           ))}
           <Link href="/catalogo">
             <span
-              className="cursor-pointer"
-              style={{ color: NEON }}
+              className="ml-1 inline-block cursor-pointer whitespace-nowrap rounded-md bg-red-50 px-3 py-2 text-red-600 transition-colors hover:bg-red-100"
               data-testid="link-ofertas"
             >
               % Desconto

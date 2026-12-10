@@ -112,13 +112,17 @@ export default function ProductCard({
     ? `⭐ ${averageRating.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${totalReviews ? ` (${totalReviews.toLocaleString("pt-BR")})` : ""}`
     : "";
 
+  const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  // Economia calculada apenas com os dois preços reais da oferta (nunca inventada).
+  const savings = safeOldPrice && safeOldPrice > safePrice ? safeOldPrice - safePrice : 0;
+
   return (
     <Card
-      className="flex flex-col overflow-hidden bg-white transition-shadow hover:shadow-sm dark:bg-card"
+      className="group flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:bg-card"
       data-testid={`card-product-${id}`}
     >
       {/* Image area */}
-      <div className={`relative bg-white p-5 dark:bg-card ${soldOut ? "opacity-60" : ""}`}>
+      <div className={`relative bg-white px-4 pb-2 pt-6 ${soldOut ? "opacity-60" : ""}`}>
         {soldOut && (
           <div className="absolute left-3 top-3 z-10">
             <Badge
@@ -134,7 +138,7 @@ export default function ProductCard({
 
         {!soldOut && computedDiscount > 0 && (
           <span
-            className="absolute left-3 top-3 z-10 text-sm font-extrabold text-red-600"
+            className="absolute left-3 top-3 z-10 rounded-full bg-red-600 px-2.5 py-1 text-xs font-extrabold text-white shadow-sm"
             data-testid={`text-discount-${id}`}
           >
             -{computedDiscount}%
@@ -148,14 +152,16 @@ export default function ProductCard({
 
         <img
           src={image}
-          alt={name}
-          className={`mx-auto h-44 w-full object-contain ${soldOut ? "grayscale" : ""}`}
+          alt={`${brand} ${name}`.trim()}
+          loading="lazy"
+          decoding="async"
+          className={`mx-auto h-44 w-full object-contain transition-transform duration-300 group-hover:scale-[1.03] ${soldOut ? "grayscale" : ""}`}
           data-testid={`img-product-${id}`}
         />
       </div>
 
       {/* Body */}
-      <div className="flex flex-1 flex-col px-5 pb-5 pt-1">
+      <div className="flex flex-1 flex-col px-4 pb-4 pt-2">
         {demonstrative && (
           <div className="mb-2" data-testid={`demo-label-area-${id}`}>
             <Badge className="bg-slate-900 text-[10px] text-white" data-testid={`badge-demo-${id}`}>
@@ -164,44 +170,53 @@ export default function ProductCard({
           </div>
         )}
         <span
-          className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+          className="text-[11px] font-bold uppercase tracking-wider text-primary"
           data-testid={`text-brand-${id}`}
         >
           {brand}
         </span>
         <h3
-          className="mt-1 line-clamp-2 min-h-[2.5rem] text-sm font-medium leading-snug"
+          className="mt-1 line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-foreground"
           data-testid={`text-product-name-${id}`}
         >
           {name}
         </h3>
 
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
-          <p className="text-lg font-bold" data-testid={`text-price-${id}`}>
-            R$ {safePrice.toFixed(2)}
+        <div className="mt-3 flex flex-wrap items-baseline gap-x-2">
+          <p className="text-2xl font-extrabold tracking-tight text-foreground" data-testid={`text-price-${id}`}>
+            {brl(safePrice)}
           </p>
           {safeOldPrice && safeOldPrice > safePrice && (
-            <p className="text-xs text-muted-foreground line-through" data-testid={`text-old-price-${id}`}>
-              R$ {safeOldPrice.toFixed(2)}
+            <p className="text-sm text-muted-foreground line-through" data-testid={`text-old-price-${id}`}>
+              {brl(safeOldPrice)}
             </p>
           )}
         </div>
-
-        {freeShipping && (
-          <p className="mt-2 text-xs font-semibold text-emerald-700">🚚 Frete grátis</p>
+        {savings > 0 && !soldOut && (
+          <p className="mt-0.5 text-xs font-semibold text-emerald-700" data-testid={`text-savings-${id}`}>
+            Você economiza {brl(savings)}
+          </p>
         )}
+
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {freeShipping && (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+              🚚 Frete grátis
+            </span>
+          )}
+          {ratingText && (
+            <span className="text-xs font-medium text-muted-foreground" data-testid={`text-rating-${id}`}>
+              {ratingText}
+            </span>
+          )}
+        </div>
         {offerSource && (
           <p
-            className="mt-1 truncate text-xs text-muted-foreground"
+            className="mt-2 truncate text-xs text-muted-foreground"
             data-testid={`text-offer-source-${id}`}
             title={offerSource}
           >
             {offerSource}
-          </p>
-        )}
-        {ratingText && (
-          <p className="mt-1 text-xs font-medium" data-testid={`text-rating-${id}`}>
-            {ratingText}
           </p>
         )}
 
@@ -210,7 +225,8 @@ export default function ProductCard({
         <ProductBadges badges={badges} productId={id} className="mt-2" />
 
         <Button
-          className="mt-3 w-full gap-2"
+          className="mt-3 w-full gap-2 rounded-xl font-bold"
+          size="lg"
           variant={soldOut ? "outline" : "default"}
           disabled={soldOut || (!demonstrative && !purchaseUrl)}
           onClick={soldOut ? undefined : () => {
