@@ -1,11 +1,12 @@
+import { lazy, Suspense } from "react";
 import { Switch, Route } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Marca from "@/pages/Marca";
-import CurationSources from "@/pages/CurationSources";
-import AwinFeedUpload from "@/pages/AwinFeedUpload";
+const CurationSources = lazy(() => import("@/pages/CurationSources"));
+const AwinFeedUpload = lazy(() => import("@/pages/AwinFeedUpload"));
 import NotFound from "@/pages/not-found";
 import CatalogV2 from "@/pages/CatalogV2";
 import { FavoritesProvider } from "@/context/FavoritesContext";
@@ -18,15 +19,16 @@ import TermsOfUse from "@/pages/TermsOfUse";
 import Contact from "@/pages/Contact";
 import { PUBLIC_DEMO_MODE, MAIN_CURATOR_PREVIEW } from "@/lib/publicDemo";
 import ScrollToTop from "@/components/ScrollToTop";
-import CatalogPreview from "@/pages/CatalogPreview";
-import HomologacaoGeral from "@/pages/HomologacaoGeral";
-import CompiladorV3Homolog from "@/pages/CompiladorV3Homolog";
-import CompiladorV2Homolog from "@/pages/CompiladorV2Homolog";
+const CatalogPreview = lazy(() => import("@/pages/CatalogPreview"));
+const HomologacaoGeral = lazy(() => import("@/pages/HomologacaoGeral"));
+const CompiladorV3Homolog = lazy(() => import("@/pages/CompiladorV3Homolog"));
+const CompiladorV2Homolog = lazy(() => import("@/pages/CompiladorV2Homolog"));
 
 const CATALOG_PREVIEW_ENABLED = import.meta.env.UPPULSE_CATALOG_PREVIEW_ENABLED === "true";
 
 function Router() {
   return (
+    <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground" role="status">Carregando…</div>}>
     <Switch>
       <Route path="/" component={CatalogV2} />
       <Route path="/catalogo" component={CatalogV2} />
@@ -45,6 +47,7 @@ function Router() {
       {CATALOG_PREVIEW_ENABLED && <Route path="/dev/catalogo-dafiti" component={CatalogPreview} />}
       <Route component={NotFound} />
     </Switch>
+    </Suspense>
   );
 }
 
