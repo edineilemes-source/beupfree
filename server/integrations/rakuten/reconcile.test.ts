@@ -39,3 +39,15 @@ test("reconciliation uses stage hash and commits only private evidence",async()=
   assert.equal(result.gtinOverlap,1);assert.equal(result.dbWrites,0);assert.equal(result.publicationAllowed,false);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("projection brand/size evidence does not turn SKU suffix into verified size",()=>{
+ const projected={...reference,registryBrand:null,projectionBrand:"Nike",projectionName:reference.name,sizeStatus:"NORMALIZED_SAFE",sizeNormalized:"40.00"};
+ // PostgreSQL numeric scale may be 40.00.
+ const e=compareVariant(row(),referenceIndex([projected]));
+ assert.equal(e.sizeConsensusHypothesis,true);assert.equal(e.sizeVerified,false);
+ const conflict=compareVariant(row(),referenceIndex([{...projected,sizeNormalized:"40",registryBrand:"Adidas"}]));
+ assert.equal(conflict.sizeConsensusHypothesis,false);
+ assert.equal(conflict.candidates[0].sourceBrandConflict,true);
+ const inconsistent=compareVariant(row(),referenceIndex([{...projected,sizeNormalized:"40"},{...projected,variantId:"v2",sizeNormalized:"41"}]));
+ assert.equal(inconsistent.sizeConsensusHypothesis,false);
+});
