@@ -10,7 +10,7 @@ import {isValidAwinGtin} from "../awin/normalize";
 import {findSelectedBrandFromField,normalizeBrandPolicyName} from "../../../shared/product-knowledge/brand-policy";
 import {discoverV3,COMPILER_V3_VERSION} from "../../../shared/product-knowledge/compilerV3";
 
-export const RAKUTEN_ADAPTER_VERSION="rakuten-txt-readonly-v2";
+export const RAKUTEN_ADAPTER_VERSION="rakuten-txt-readonly-v2.1";
 export type Source={mid:string;sid:string;kind:"full"|"delta"};
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 const MAX_LINE=256*1024, MAX_ROWS=2_000_000, MAX_RAW=4*1024**3, MAX_GZIP=1024**3;
@@ -185,9 +185,13 @@ export async function auditRakutenFile(path:string,expectedMid:string,expectedSi
   if(result.modelDocumented)documented++;
   if(result.decision==="CANDIDATE"){if(ids.has(record.identityKey))duplicateCandidateIdentities++;else ids.add(record.identityKey);}
  }
- await pipeline(createReadStream(path),new Transform({transform(chunk:Buffer,_enc,cb){
+ // Node pipeline may surface AbortError during async iterator cleanup instead of
+ // the validation error thrown in the sink. Preserve the first sink failure.
+ let sinkError:unknown;
+ try{await pipeline(createReadStream(path),new Transform({transform(chunk:Buffer,_enc,cb){
   compressedBytes+=chunk.length;if(compressedBytes>MAX_GZIP)return cb(Error("RAKUTEN_COMPRESSED_LIMIT"));sha.update(chunk);cb(null,chunk);
  }}),createGunzip(),async(sourceStream)=>{
+  try{
   let pending=Buffer.alloc(0);
   for await(const part of sourceStream){
    const chunk=Buffer.isBuffer(part)?part:Buffer.from(part);
@@ -199,7 +203,8 @@ export async function auditRakutenFile(path:string,expectedMid:string,expectedSi
    if(pending.length>MAX_LINE)throw Error("RAKUTEN_LINE_LIMIT");
   }
   if(pending.length)line(pending);
- });
+  }catch(error){sinkError=error;throw error;}
+ });}catch(error){throw sinkError??error;}
  if(header===null||declared===null||total!==declared||total!==parsed+invalid||parsed!==counts.CANDIDATE+counts.REVIEW+counts.EXCLUDED)throw Error("RAKUTEN_COUNT_MISMATCH");
  const h=header as string[];
  return {adapterVersion:RAKUTEN_ADAPTER_VERSION,compilerVersion:COMPILER_V3_VERSION,mode:"READ_ONLY_AUDIT",

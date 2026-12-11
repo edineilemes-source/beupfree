@@ -62,3 +62,23 @@ test("offer ID is not MID, target is constrained and account verification never 
  assert.equal(inspectTracking(url,"12345").structureValid,false);
  assert.equal(inspectTracking(url.replace("https%3A","http%3A"),"43984").structureValid,false);
 });
+
+test("stream cleanup never replaces structural errors with AbortError",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"rakuten-stream-"));const path=join(dir,"43984_1234_mp.txt.gz");
+ try{
+  const line=row().join("|")+"\n";
+  const fixtures:[string,RegExp][]=[
+   ["HDR|99999|Fixture|2026-12-10\n"+line+"TRL|1\n",/RAKUTEN_HEADER_INVALID/],
+   ["HDR|43984|Fixture|2026-12-10\n"+line+"TRL|x\n",/RAKUTEN_TRAILER_INVALID/],
+   ["HDR|43984|Fixture|2026-12-10\n"+line+"TRL|1\nextra\n"+line.repeat(1000),/RAKUTEN_DATA_AFTER_TRAILER/]
+  ];
+  for(const [content,expected] of fixtures){
+   await writeFile(path,gzipSync(content));
+   for(let i=0;i<5;i++)await assert.rejects(auditRakutenFile(path,"43984","1234"),expected);
+  }
+  const compressed=gzipSync("HDR|43984|Fixture|2026-12-10\n"+line+"TRL|1\n");
+  compressed[compressed.length-8]^=1;
+  await writeFile(path,compressed);
+  await assert.rejects(auditRakutenFile(path,"43984","1234"));
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
