@@ -19,3 +19,8 @@ O operador confirmou 1.144.967 links HTTPS no endpoint oficial /link com id,murl
 
 ## V2.1 — correção de erro de stream
 No Codespace, Node retornou AbortError durante o encerramento do pipeline, ocultando RAKUTEN_DATA_AFTER_TRAILER. Preservar a exceção original do consumidor assíncrono e propagar falhas de gzip; sem relaxar validação. Teste repetido com header/trailer inválidos, dados após trailer e CRC corrompido. A auditoria V2 real não iniciou porque o gate de testes bloqueou corretamente.
+
+## 11/12/2026 — Netshoes V2.1 homologada e etapa de pré-produção
+V2.1 promovida para main 0afdfc0; CI 48810454742/48810454744 e seis testes no Codespace aprovados. Hash gzip 677619a6f2dcb16b0565c7a1f4570a60ddf675f432cf1714c22a4fec7381646f, 74.284 candidatos distintos, 29.382 revisão, 1.041.301 excluídos, 4.184 quarentena. Nenhuma escrita/publicação. Etapa seguinte cria lote JSONL privado reutilizável, hash e manifesto; revalida base completa uma vez e prepara cruzamento read-only com clone AWIN, sem fusão. Identidades/modelos e sufixos SKU são hipóteses, não tamanhos ou equivalência confirmada. Conta de tracking, preço/estoque atuais, política e preprodução persistente/publicação ainda pendentes.
+
+`npm run rakuten:stage -- <full.txt.gz> <sha256-homologado> <candidatos-esperados>` usa diretório privado junto ao feed, grava primeiro temporário, valida contagens/hash/duplicidade, renomeia somente após fechamento. Referência AWIN via transação READ ONLY em container auditado e fingerprint fixo; se indisponível, registra status e conserva candidatos, nunca modifica DB nem inicia container. Comparação GTIN/modelo é somente sugestão, sem atribuir Master ID; cobertura limitada explicitada. Nenhuma credencial/URL é enviada a GitHub.

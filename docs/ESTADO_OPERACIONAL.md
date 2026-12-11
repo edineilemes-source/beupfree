@@ -20,3 +20,6 @@ main promovida para 0c589835, CI 48202432735/48202432617/48202432693 aprovados. 
 
 ## 11/12/2026 — Rakuten Netshoes
 Acesso SFTP confirmado pelo operador. Catálogo completo MID 43984: 1.149.151 registros, 38 campos, trailer confere, 4.184 erros no primeiro parser. Adaptador TXT de auditoria read-only em feat/rakuten-netshoes-adaptador-20261211, sem alteração de banco/preview. Ver docs/integracoes/RAKUTEN_NETSHOES.md. Gate: CI e auditoria do gzip real antes da persistência; delta antigo não aplicar. Credenciais e feeds permanecem fora do Git.
+
+## 11/12/2026 — Netshoes V2.1 homologada e etapa de pré-produção
+V2.1 promovida para main 0afdfc0; CI 48810454742/48810454744 e seis testes no Codespace aprovados. Hash gzip 677619a6f2dcb16b0565c7a1f4570a60ddf675f432cf1714c22a4fec7381646f, 74.284 candidatos distintos, 29.382 revisão, 1.041.301 excluídos, 4.184 quarentena. Nenhuma escrita/publicação. Etapa seguinte cria lote JSONL privado reutilizável, hash e manifesto; revalida base completa uma vez e prepara cruzamento read-only com clone AWIN, sem fusão. Identidades/modelos e sufixos SKU são hipóteses, não tamanhos ou equivalência confirmada. Conta de tracking, preço/estoque atuais, política e preprodução persistente/publicação ainda pendentes.
