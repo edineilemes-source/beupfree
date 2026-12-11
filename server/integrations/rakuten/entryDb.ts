@@ -30,7 +30,13 @@ export async function persistEntry(dir:string,url:string){
   const sha=createHash("sha256");input=createReadStream(fp);input.on("data",b=>sha.update(b));
   const lines=createInterface({input,crlfDelay:Infinity});let count=0;
   const ids=new Set<string>();let chunk:Array<{identity_key:string;payload:unknown}>=[];
-  async function flush(){if(fresh&&chunk.length)await client.query("INSERT INTO uppulse_stage.rakuten_offers(batch_id,identity_key,payload) SELECT $1,x.identity_key,x.payload FROM jsonb_to_recordset($2::jsonb) AS x(identity_key text,payload jsonb)",[m.batchId,JSON.stringify(chunk)]);chunk=[];}
+  async function flush(){
+   if(!chunk.length)return;
+   const args=[m.batchId,JSON.stringify(chunk)];
+   if(fresh)await client.query("INSERT INTO uppulse_stage.rakuten_offers(batch_id,identity_key,payload) SELECT $1,x.identity_key,x.payload FROM jsonb_to_recordset($2::jsonb) AS x(identity_key text,payload jsonb)",args);
+   else {const matched=(await client.query("SELECT count(*)::int n FROM jsonb_to_recordset($2::jsonb) AS x(identity_key text,payload jsonb) JOIN uppulse_stage.rakuten_offers o ON o.batch_id=$1 AND o.identity_key=x.identity_key AND o.payload=x.payload",args)).rows[0]?.n;if(matched!==chunk.length)throw Error("ENTRY_REPLAY_PAYLOAD_MISMATCH");}
+   chunk=[];
+  }
   for await(const line of lines){
    if(!line||line.length>256*1024||++count>m.rows)throw Error("ENTRY_ROW_LIMIT");
    const row=JSON.parse(line);

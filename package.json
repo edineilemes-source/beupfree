@@ -61,7 +61,8 @@
     "rakuten:audit": "node --import tsx scripts/rakuten-audit.ts",
     "rakuten:stage": "node --import tsx scripts/rakuten-stage.ts",
     "rakuten:reconcile": "node --import tsx scripts/rakuten-reconcile.ts",
-    "rakuten:entry": "node --import tsx scripts/rakuten-entry.ts"
+    "rakuten:entry": "node --import tsx scripts/rakuten-entry.ts",
+    "rakuten:persist": "node --import tsx scripts/rakuten-persist-entry.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "5.2.2",
