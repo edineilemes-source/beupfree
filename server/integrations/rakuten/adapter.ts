@@ -10,7 +10,7 @@ import {isValidAwinGtin} from "../awin/normalize";
 import {findSelectedBrandFromField,normalizeBrandPolicyName} from "../../../shared/product-knowledge/brand-policy";
 import {discoverV3,COMPILER_V3_VERSION} from "../../../shared/product-knowledge/compilerV3";
 
-export const RAKUTEN_ADAPTER_VERSION="rakuten-txt-readonly-v1";
+export const RAKUTEN_ADAPTER_VERSION="rakuten-txt-readonly-v2";
 export type Source={mid:string;sid:string;kind:"full"|"delta"};
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 const MAX_LINE=256*1024, MAX_ROWS=2_000_000, MAX_RAW=4*1024**3, MAX_GZIP=1024**3;
@@ -47,9 +47,28 @@ function money(v:string|undefined):number|null{
  return Number.isFinite(n)?n:null;
 }
 function https(v:string|null){try{const u=new URL(v??"");return u.protocol==="https:"&&!u.username&&!u.password?u:null;}catch{return null;}}
-function tracking(v:string|null,mid:string){
- const u=https(v);
- return Boolean(u&&u.hostname==="click.linksynergy.com"&&u.pathname==="/link"&&u.searchParams.get("id")&&u.searchParams.get("offerid")?.startsWith(mid+"."));
+// Rakuten defines offerid as offer ID + link ID, not advertiser MID.
+// This is a syntactic/merchant-target audit only. It does not verify the
+// publisher's tracking ID, offer entitlement, redirect or commission credit.
+export function inspectTracking(v:string|null,mid:string){
+ const u=https(v), q=u?.searchParams;
+ const id=q?.get("id")??"", offer=q?.get("offerid")??"", type=q?.get("type")??"";
+ const offerMatch=offer.match(/^(\d{1,20})\.(\d{1,30})$/);
+ const destRaw=q?.get("murl")??"";
+ let destination:URL|null=null;try{destination=new URL(destRaw);}catch{}
+ const host=destination?.hostname??"";
+ const merchantTarget=mid==="43984"&&["netshoes.com.br","www.netshoes.com.br"].includes(host);
+ const single=Boolean(q&&["id","offerid","type","murl"].every(k=>q.getAll(k).length===1));
+ const scheme=destination?.protocol==="https:"?"HTTPS":destination?.protocol==="http:"?"HTTP":"OTHER";
+ const idShape=/^[a-zA-Z0-9]{11}$/.test(id)?"ALPHANUMERIC_11":id?"OTHER":"MISSING";
+ const reason=!u||u.hostname!=="click.linksynergy.com"||u.pathname!=="/link"||u.port||u.hash?"TRACKING_ENDPOINT_INVALID":
+ !single?"TRACKING_PARAMETERS_INVALID":idShape!=="ALPHANUMERIC_11"?"TRACKING_ID_SHAPE_REVIEW":
+ !offerMatch?"OFFER_ID_SHAPE_REVIEW":type!=="15"?"LINK_TYPE_REVIEW":
+ !merchantTarget?"MERCHANT_TARGET_REVIEW":scheme!=="HTTPS"||destination?.username||destination?.password||destination?.port?"DESTINATION_HTTPS_REVIEW":null;
+ return {structureValid:reason===null,reason:reason??"STRUCTURE_VALID_ACCOUNT_UNVERIFIED",
+  offerPrefix:offerMatch?.[1]??"UNRECOGNIZED",idShape,
+  type:/^\d{1,3}$/.test(type)?type:"OTHER",destination:merchantTarget?"NETSHOES":host?"OTHER_HOST":"MISSING",
+  scheme,accountFingerprint:id?hash(id):null};
 }
 export function normalizeRakuten(fields:string[],source:Source){
  if(!digits.test(source.mid)||!digits.test(source.sid)||fields.length!==(source.kind==="delta"?39:38))throw Error("FIELD_COUNT");
@@ -81,7 +100,7 @@ export function normalizeRakuten(fields:string[],source:Source){
  return {provider:"rakuten" as const,source,operation,identityKey,sku,externalProductId:id,name,brand,category,
   secondaryCategory:text(fields[4]),description:text(fields[9]),shortDescription:text(fields[8]),
   mpn:text(fields[19]),gtin,validGtin:gtin&&isValidAwinGtin(gtin)?gtin:null,attributes,
-  availability,currency,price,priceIssues,affiliateUrl,affiliateVerified:tracking(affiliateUrl,source.mid),
+  availability,currency,price,priceIssues,affiliateUrl,affiliateStructure:inspectTracking(affiliateUrl,source.mid),affiliateVerified:false as const,
   imageUrl,imageAvailable:Boolean(https(imageUrl)),contentHash:hash(JSON.stringify(fields))};
 }
 export type RakutenRecord=ReturnType<typeof normalizeRakuten>;
@@ -95,18 +114,19 @@ export function assessRakuten(record:RakutenRecord){
  const result=classifyCatalogEligibility(taxonomy,{priceState:record.priceIssues.length?"REVIEW_REQUIRED":record.price.status,
   promotionConfirmed:record.price.status==="PROMOTION_CONFIRMED",validCurrentPrice:record.price.status!=="REVIEW_REQUIRED",
   validOldPrice:record.price.status==="PROMOTION_CONFIRMED",discountConsistent:record.price.status==="PROMOTION_CONFIRMED",
-  imageAvailable:record.imageAvailable,brandAvailable:true,affiliateAvailable:record.affiliateVerified,
+  imageAvailable:record.imageAvailable,brandAvailable:true,affiliateAvailable:record.affiliateStructure.structureValid,
   inStock:record.availability==="in-stock",identitySufficient:Boolean(record.sku)});
  const modelDocumented=Boolean(v3.reviewedModel);
  const reason=result.status==="OUT_OF_SCOPE_CONFIRMED"||v3.decision==="EXCLUDED"?"OUTSIDE_SPORT_FOOTWEAR":
   normalizeBrandPolicyName(record.category)==="casual"?"CASUAL_CATEGORY_REVIEW":
   record.operation==="D"?"DELTA_DELETE_REVIEW":
   record.priceIssues.length?record.priceIssues[0]:
+  !record.affiliateStructure.structureValid?record.affiliateStructure.reason:
   result.status!=="IN_SCOPE_CONFIRMED"?result.reasons[0]:
   v3.decision!=="ELIGIBLE"||v3.brandEvidence!=="APPROVED_SOURCE_BRAND"?v3.reason:null;
  return {decision:reason==="OUTSIDE_SPORT_FOOTWEAR"?"EXCLUDED" as const:reason?"REVIEW" as const:"CANDIDATE" as const,reason:reason??"SPORT_FOOTWEAR_CANDIDATE",brand:b.canonical,modelDocumented};
 }
-export async function auditRakutenFile(path:string,expectedMid:string,expectedSid:string){
+export async function auditRakutenFile(path:string,expectedMid:string,expectedSid:string,progress?:(rows:number)=>void){
  const source=sourceFromFilename(path);
  if(source.mid!==expectedMid||source.sid!==expectedSid)throw Error("RAKUTEN_SOURCE_MISMATCH");
  let header:string[]|null=null,declared:number|null=null,total=0,parsed=0,invalid=0,quoteRecoveryCandidates=0,rawBytes=0,compressedBytes=0;
@@ -115,6 +135,10 @@ export async function auditRakutenFile(path:string,expectedMid:string,expectedSi
  const reasons:Record<string,number>=Object.create(null),brands:Record<string,number>=Object.create(null),priceStates:Record<string,number>=Object.create(null),operations:Record<string,number>=Object.create(null);
  let documented=0,validGtins=0,structuredSizes=0,duplicateCandidateIdentities=0;
  const ids=new Set<string>();
+ const accounts=new Set<string>();
+ const trackingReasons:Record<string,number>=Object.create(null),offerPrefixes:Record<string,number>=Object.create(null),destinationTypes:Record<string,number>=Object.create(null),quoteFields:Record<string,number>=Object.create(null);
+ let trackingStructureValid=0;
+ const limitedAdd=(obj:Record<string,number>,key:string)=>{if(Object.keys(obj).length>=30&&!(key in obj))key="OTHER";add(obj,key);};
  const add=(obj:Record<string,number>,key:string)=>{obj[key]=(obj[key]??0)+1;};
  function line(raw:Buffer){
   if(raw.length>MAX_LINE)throw Error("RAKUTEN_LINE_LIMIT");
@@ -133,16 +157,26 @@ export async function auditRakutenFile(path:string,expectedMid:string,expectedSi
   }
   if(value.startsWith("HDR|"))throw Error("RAKUTEN_DUPLICATE_HEADER");
   if(++total>MAX_ROWS)throw Error("RAKUTEN_ROW_LIMIT");
+  if(total%100000===0)progress?.(total);
   let fields:string[];
   try{fields=parsePipe(value);}catch{
    // A literal split can help diagnose the 4,184 quote errors. Never admit
    // a record recovered by a heuristic without independently verified fields.
-   if(value.split("|").length===(source.kind==="delta"?39:38))quoteRecoveryCandidates++;
+   const literal=value.split("|");
+   if(literal.length===(source.kind==="delta"?39:38)){
+    quoteRecoveryCandidates++;
+    for(let i=0;i<literal.length;i++){try{parsePipe(literal[i]);}catch{add(quoteFields,String(i+1));}}
+   }
    invalid++;add(reasons,"QUOTE_INVALID");return;
   }
   let record:RakutenRecord;
   try{record=normalizeRakuten(fields,source);}catch(e){invalid++;add(reasons,e instanceof Error&&["FIELD_COUNT","REQUIRED_IDENTITY","PRODUCT_ID_INVALID","DELTA_OPERATION_INVALID"].includes(e.message)?e.message:"NORMALIZATION_INVALID");return;}
   parsed++;if(record.operation)add(operations,record.operation);
+  const link=record.affiliateStructure;
+  if(link.structureValid)trackingStructureValid++;
+  if(link.accountFingerprint&&accounts.size<101)accounts.add(link.accountFingerprint);
+  add(trackingReasons,link.reason);limitedAdd(offerPrefixes,link.offerPrefix);
+  add(destinationTypes,link.destination+":"+link.scheme+":"+link.type+":"+link.idShape);
   const result=assessRakuten(record);
   add(counts,result.decision);add(reasons,result.reason);
   if(result.brand)add(brands,result.brand);
@@ -170,5 +204,6 @@ export async function auditRakutenFile(path:string,expectedMid:string,expectedSi
  const h=header as string[];
  return {adapterVersion:RAKUTEN_ADAPTER_VERSION,compilerVersion:COMPILER_V3_VERSION,mode:"READ_ONLY_AUDIT",
   source,sourceTimestampLiteral:h[3],compressedSha256:sha.digest("hex"),compressedBytes,rawBytes,declared,total,parsed,invalid,quoteRecoveryCandidates,counts,reasons,brands,priceStates,operations,documented,validGtins,structuredSizes,duplicateCandidateIdentities,distinctCandidateIdentities:ids.size,
+  quoteFields,tracking:{structureValid:trackingStructureValid,reasons:trackingReasons,offerPrefixes,destinationTypes,distinctAccountIds:accounts.size,accountVerified:false,redirectVerified:false,commissionVerified:false},
   catalogWrites:0,published:0,masterMergeAllowed:false,deltaApplyAllowed:false,publicationAllowed:false};
 }
