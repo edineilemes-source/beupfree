@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import runpy
 
 ROOT=Path(__file__).resolve().parents[1]
 INBOX=Path("/workspaces/uppulse-rakuten-inbox")
@@ -64,6 +65,8 @@ def main():
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("CYCLE_ALREADY_RUNNING")
+        infrastructure=runpy.run_path(str(ROOT/"scripts"/"provision-rakuten-preproduction.py"))["preflight_existing"](a.batch,a.hash,a.rows)
+        print(json.dumps({"infrastructure":infrastructure}),flush=True)
         if a.existing_feed:
             feed=Path(a.existing_feed).resolve(strict=True)
             require(feed.is_relative_to((INBOX/"automatic").resolve(strict=True)) and feed.name=="43984_4787117_mp.txt.gz" and bool(HEX.fullmatch(feed.parent.name)),"CYCLE_EXISTING_FEED")
@@ -78,7 +81,7 @@ def main():
         print(json.dumps({"refresh":refresh}),flush=True)
         rehearsal=execute(["node","--import","tsx","scripts/rakuten-rehearse.ts",refresh["localRefreshPlan"],a.batch,refresh["changesHash"]],600)
         require(rehearsal.get("status")=="TEMP_TRANSACTION_REHEARSAL_PASS" and rehearsal.get("syntheticNonempty",{}).get("rollback")=="PASS" and rehearsal.get("persistentWrites")==0 and rehearsal.get("published")==0,"CYCLE_REHEARSAL_RESULT")
-        report={"status":"ACQUISITION_AND_REHEARSAL_COMPLETE","checkedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"acquisition":acquisition,"refresh":refresh,"rehearsal":rehearsal,"baselineAdvanced":False,"publicationAllowed":False,"published":0}
+        report={"status":"ACQUISITION_AND_REHEARSAL_COMPLETE","checkedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"infrastructure":infrastructure,"acquisition":acquisition,"refresh":refresh,"rehearsal":rehearsal,"baselineAdvanced":False,"publicationAllowed":False,"published":0}
         atomic_report(report)
         print(json.dumps(report,indent=2),flush=True)
 if __name__=="__main__":
@@ -86,5 +89,5 @@ if __name__=="__main__":
         main()
     except Exception as e:
         msg=str(e)
-        print("RAKUTEN_CYCLE_BLOCKED: "+(msg if re.fullmatch(r"CYCLE_[A-Z_]+",msg) else "LOCAL_EXECUTION_FAILED"),file=sys.stderr)
+        print("RAKUTEN_CYCLE_BLOCKED: "+(msg if re.fullmatch(r"(?:CYCLE|PREPRODUCTION)_[A-Z_]+",msg) else "LOCAL_EXECUTION_FAILED"),file=sys.stderr)
         sys.exit(1)

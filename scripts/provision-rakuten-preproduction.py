@@ -146,6 +146,54 @@ def provision():
     url = "postgresql://"+ROLE+":"+state["writer"]+"@127.0.0.1:"+PORT+"/"+DB
     return url
 
+def preflight_existing(batch, digest, rows):
+    """Recover only our existing local staging container; no new DB or schema."""
+    if not re.fullmatch("[a-f0-9]{64}",batch) or not re.fullmatch("[a-f0-9]{64}",digest) or not isinstance(rows,int) or not 1<=rows<=200000:
+        fail("PREPRODUCTION_BASELINE_INVALID")
+    check_private(PRIVATE,True)
+    check_private(PRIVATE/"state.json")
+    state=owner_state()
+    container=inspect("container",NAME)
+    volume=inspect("volume",VOLUME)
+    if not container or not volume:
+        fail("PREPRODUCTION_EXISTING_RESOURCES_REQUIRED")
+    if (container["Config"].get("Labels") or {}).get(LABEL)!=state["owner"] or (volume.get("Labels") or {}).get(LABEL)!=state["owner"]:
+        fail("PREPRODUCTION_OWNER_MISMATCH")
+    if not any(m.get("Name")==VOLUME and m.get("Destination")=="/var/lib/postgresql/data" for m in container.get("Mounts",[])):
+        fail("PREPRODUCTION_MOUNT_MISMATCH")
+    if container["HostConfig"].get("PortBindings",{}).get("5432/tcp")!=[{"HostIp":"127.0.0.1","HostPort":PORT}]:
+        fail("PREPRODUCTION_BIND_MISMATCH")
+    recovered=not container["State"]["Running"]
+    if recovered:
+        run(["docker","start",NAME])
+    # Authenticate over the exact host TCP endpoint used by the rehearsal.
+    # Password is supplied to the child only via environment, never argv.
+    env=dict(os.environ)
+    env["PGPASSWORD"]=state["writer"]
+    sql=("SELECT (current_database()='uppulse_preproduction' AND current_user='uppulse_stage_writer' "
+         "AND current_setting('server_version_num')::int/10000=17 "
+         "AND to_regclass('public.products') IS NULL AND to_regclass('public.offers') IS NULL "
+         "AND NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND "
+         "(rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) "
+         "AND EXISTS(SELECT 1 FROM uppulse_stage.rakuten_batches WHERE batch_id='"+batch+
+         "' AND offers_hash='"+digest+"' AND row_count="+str(rows)+") "
+         "AND (SELECT count(*) FROM uppulse_stage.rakuten_offers WHERE batch_id='"+batch+"')="+str(rows)+");")
+    # Node pg is already installed; use it instead of requiring host psql.
+    js=("const pg=require('pg');(async()=>{const c=new pg.Client({host:'127.0.0.1',port:5437,"
+        "database:'uppulse_preproduction',user:'uppulse_stage_writer',password:process.env.PGPASSWORD,"
+        "connectionTimeoutMillis:3000,statement_timeout:15000});try{await c.connect();"
+        "const r=await c.query(process.argv[1]);if(Object.values(r.rows[0]||{})[0]!==true)process.exitCode=2;"
+        "}catch(e){process.exitCode=['ECONNREFUSED','57P03','ECONNRESET'].includes(e.code)?3:4;}"
+        "finally{await c.end().catch(()=>{});}})().catch(()=>{process.exitCode=4});")
+    for _ in range(30):
+        p=subprocess.run(["node","-e",js,sql],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=25)
+        if p.returncode==0:
+            return {"status":"PREPRODUCTION_READY","recovered":recovered,"port":int(PORT),"baselineRows":rows}
+        if p.returncode!=3:
+            fail("PREPRODUCTION_BASELINE_OR_AUTH_FAILED")
+        time.sleep(2)
+    fail("PREPRODUCTION_NOT_READY")
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--provision-local", action="store_true", required=True)
