@@ -44,6 +44,21 @@ def main():
         sql("postgres","CREATE ROLE "+ROLE+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+password+"';")
     if sql("postgres","SELECT rolcanlogin AND NOT(rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls) AND NOT EXISTS(SELECT 1 FROM pg_auth_members WHERE member=r.oid) FROM pg_roles r WHERE rolname='"+ROLE+"';")!="t":fail("PREVIEW_ROLE")
     sql(DB,"CREATE TABLE IF NOT EXISTS public.rakuten_preview_journal(batch_id text PRIMARY KEY,offers_hash text NOT NULL,source_hash text NOT NULL,report jsonb NOT NULL); REVOKE ALL ON DATABASE "+DB+" FROM PUBLIC; GRANT CONNECT ON DATABASE "+DB+" TO "+ROLE+"; REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO "+ROLE+"; GRANT SELECT,INSERT ON "+",".join("public."+t for t in TABLES.split(","))+" TO "+ROLE+";")
+    # The source schema can predate the approved regular-price migration.
+    # Only an empty, owner-marked PRIVATE preview may receive this migration.
+    defs=json.loads(sql(DB,"SELECT coalesce(json_object_agg(conname,pg_get_constraintdef(oid)),'{}'::json)::text FROM pg_constraint WHERE conrelid IN ('public.offer_promotion_evidence'::regclass,'public.catalog_search_products'::regclass) AND contype='c';"))
+    names=("chk_offer_promotion_price_order","chk_offer_promotion_discount","chk_catalog_search_prices","chk_catalog_search_discount")
+    if any(k not in defs for k in names):fail("PREVIEW_PRICE_CONSTRAINTS_UNKNOWN")
+    if not all("REGULAR_PRICE" in defs[k] for k in names):
+        # Refuse unexpected definitions and never migrate a populated database.
+        if not all(("REGULAR_PRICE" in defs[k]) or (("old_price" in defs[k] or "previous_price" in defs[k]) and "current_price" in defs[k]) or ("discount_percent" in defs[k] and "> (0)" in defs[k]) or ("discount_percent" in defs[k] and "> 0" in defs[k]) for k in names):
+            fail("PREVIEW_PRICE_CONSTRAINTS_UNKNOWN")
+        for t in ("products","offers","offer_promotion_evidence","catalog_search_products"):
+            if sql(DB,"SELECT EXISTS(SELECT 1 FROM public."+t+" LIMIT 1);")!="f":fail("PREVIEW_MIGRATION_NOT_EMPTY")
+        sql(DB,(ROOT/"migrations/0014_regular_price_offer_evidence.sql").read_text())
+        print(json.dumps({"status":"PRIVATE_REGULAR_PRICE_SCHEMA_APPLIED"}),flush=True)
+    else:
+        print(json.dumps({"status":"PRIVATE_REGULAR_PRICE_SCHEMA_READY"}),flush=True)
     env=dict(os.environ)
     env["UPPULSE_RAKUTEN_PREVIEW_DATABASE_URL"]="postgresql://"+ROLE+":"+password+"@127.0.0.1:5437/"+DB
     cmd=["node","--import","tsx","scripts/rakuten-catalog-preview.ts",a.stage,a.plan,a.refresh,a.acquisition,a.batch,a.stage_hash,a.offers_hash,str(a.rows)]

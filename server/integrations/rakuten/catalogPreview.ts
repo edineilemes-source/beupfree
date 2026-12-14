@@ -29,7 +29,7 @@ const cols={
  commerce_raw_feed_items:"provider_id,merchant_id,feed_id,external_product_id,merchant_product_id,identity_hash,content_hash,raw_payload,last_seen_at",
  offer_promotion_evidence:"offer_id,feed_id,promotion_status,promotion_evidence_type,old_price,current_price,discount_percent,evidence_source,evidence_observed_at",
  product_catalog_classifications:"product_id,provider_id,merchant_id,universe,style,activities,confidence,reason_codes,operational_state,classifier_version,classified_at,source_evidence",
- product_variant_normalizations:"variant_id,size_raw,size_normalized,size_status,colour_raw,colour_normalized,colour_status,normalizer_version,normalized_at,reason_codes",
+ product_variant_normalizations:"variant_id,size_raw,size_normalized,size_status,colour_raw,colour_normalized,colour_status,colour_taxonomy,normalizer_version,normalized_at,reason_codes",
  catalog_search_products:"product_id,provider_id,merchant_id,representative_offer_id,product_name,brand_raw,brand_normalized,audience_raw,audience_normalized,gender_normalized,age_group_normalized,demographic_taxonomy_version,demographic_evidence,universe,style,activities,current_price,previous_price,discount_percent,promotion_status,currency,available,normalized_sizes,normalized_colors,color_family_ids,color_taxonomy_version,primary_image_url,catalog_state,classifier_version,normalizer_version,source_snapshot,projection_version,source_updated_at,projected_at"
 } as const;
 type Table=keyof typeof cols;
@@ -60,7 +60,7 @@ export async function importPreview(stage:string,plan:string,refresh:string,acqu
  if(sm.artifactHash!==stageHash||sm.candidates!==count||em.batchId!==batch||em.stageHash!==stageHash||em.offersHash!==offersHash||em.rows!==count||rm.baselineBatch!==batch||rm.baselineHash!==offersHash||rm.counts?.NO_CHANGE!==count||rm.changesRows!==0||rm.sourceHash!==am.sha256||am.mid!=="43984"||am.sid!=="4787117"||!Number.isFinite(Date.parse(am.downloadedAt))||[sm,em,rm,am].some(x=>x.publicationAllowed!==false))throw Error("PREVIEW_MANIFEST_MISMATCH");
  const observed=new Date(am.downloadedAt).toISOString();
  const db=new pg.Client({connectionString:url,application_name:"rakuten_private_catalog_preview",connectionTimeoutMillis:10000});
- let phase="CONNECT";
+ let phase="CONNECT",activeTable:string|null=null;
  await db.connect();
  try{
   await db.query("BEGIN");await db.query("SET LOCAL statement_timeout='120s'");await db.query("SET LOCAL lock_timeout='10s'");
@@ -78,6 +78,7 @@ export async function importPreview(stage:string,plan:string,refresh:string,acqu
   phase="EMPTY_DATABASE";
   for(const t of Object.keys(cols) as Table[])if((await db.query("SELECT EXISTS(SELECT 1 FROM public."+t+" LIMIT 1) AS has")).rows[0].has)throw Error("PREVIEW_NOT_EMPTY");
   async function insert(t:Table,rows:Row[]){
+   activeTable=t;
    for(let i=0;i<rows.length;i+=500)await db.query("INSERT INTO public."+t+"("+cols[t]+") SELECT "+cols[t]+" FROM jsonb_populate_recordset(NULL::public."+t+",$1::jsonb)",[JSON.stringify(rows.slice(i,i+500))]);
   }
   phase="READ_VERIFIED_ROWS";
@@ -95,6 +96,8 @@ export async function importPreview(stage:string,plan:string,refresh:string,acqu
    }
    if(seen.size!==count||a.h.digest("hex")!==stageHash||b.h.digest("hex")!==offersHash)throw Error("PREVIEW_HASH");
   }finally{a.lines.close();b.lines.close();a.input.destroy();b.input.destroy();}
+  const colourConstraint=(await db.query("SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='public.product_variant_normalizations'::regclass AND conname='chk_variant_colour_status'")).rows[0]?.definition as string|undefined;
+  const legacyColour=Boolean(colourConstraint?.includes("NORMALIZED_SAFE")&&!colourConstraint.includes("EXACT"));
   phase="PROVIDER";
   await insert("brands",[...brands.values()]);
   await insert("commerce_providers",[{id:provider,code:"rakuten",name:"Rakuten Advertising",provider_type:"affiliate_network",active:false}]);
@@ -113,7 +116,7 @@ export async function importPreview(stage:string,plan:string,refresh:string,acqu
    await insert("commerce_raw_feed_items",rows.map(v=>({provider_id:provider,merchant_id:merchant,feed_id:feed,external_product_id:v.external,merchant_product_id:v.sku,identity_hash:v.identity,content_hash:v.content,raw_payload:{...v.entry,sourceBrand:v.rawBrand,privatePreview:true},last_seen_at:observed})));
    await insert("offer_promotion_evidence",rows.map(v=>({offer_id:v.oid,feed_id:feed,promotion_status:v.source.promotionStatus,promotion_evidence_type:"MERCHANT_FEED",old_price:v.source.previousPrice,current_price:v.source.currentPrice,discount_percent:v.source.discountPercent,evidence_source:"rakuten_full",evidence_observed_at:observed})));
    await insert("product_catalog_classifications",firsts.map(v=>({product_id:v.pid,provider_id:provider,merchant_id:merchant,universe:v.t.universe,style:v.t.style,activities:v.t.activities,confidence:v.t.confidence,reason_codes:v.t.reasons,operational_state:"CATALOG_ELIGIBLE",classifier_version:CATALOG_CLASSIFIER_VERSION,classified_at:observed,source_evidence:{privatePreview:true,affiliateAccountVerified:false}})));
-   await insert("product_variant_normalizations",rows.map(v=>({variant_id:v.vid,size_raw:v.sizeRaw,size_normalized:null,size_status:"RAW_ONLY",colour_raw:v.source.colorRaw,colour_normalized:v.color.normalized,colour_status:v.color.status,normalizer_version:CATALOG_NORMALIZER_VERSION,normalized_at:observed,reason_codes:["SIZE_UNVERIFIED"]})));
+   await insert("product_variant_normalizations",rows.map(v=>({variant_id:v.vid,size_raw:v.sizeRaw,size_normalized:null,size_status:"RAW_ONLY",colour_raw:v.source.colorRaw,colour_normalized:v.color.normalized,colour_taxonomy:v.color.taxonomy,colour_status:legacyColour?(v.color.normalized?.length?"NORMALIZED_SAFE":v.color.status==="REVIEW"?"SUSPICIOUS":"RAW_ONLY"):v.color.status,normalizer_version:CATALOG_NORMALIZER_VERSION,normalized_at:observed,reason_codes:["SIZE_UNVERIFIED"]})));
    const projection=buildCatalogSearchProjection(rows.map(v=>v.source),observed);
    if(projection.rows.length!==group.length||projection.rows.some(x=>x.normalizedSizes.length!==0))throw Error("PREVIEW_PROJECTION");
    await insert("catalog_search_products",projection.rows.map(v=>snake({...v,sourceSnapshot:rm.sourceHash})));
@@ -129,5 +132,5 @@ export async function importPreview(stage:string,plan:string,refresh:string,acqu
   const report={status:"PRIVATE_CATALOG_IMPORTED",database:"uppulse_rakuten_catalog_preview",products,variants:count,offers:count,searchRows,regular,promotion,brands:brands.size,repositoryCount:total,facets:{brands:(facets.brands as unknown[]|undefined)?.length??0,merchants:facets.merchants,activities:facets.activities},sizeVerified:0,masterWrites:0,publicationAllowed:false,affiliateAccountVerified:false,published:0,sourceTimestampVerified:false,commercialProductionWrites:0};
   await db.query("INSERT INTO public.rakuten_preview_journal(batch_id,offers_hash,source_hash,report) VALUES($1,$2,$3,$4)",[batch,offersHash,rm.sourceHash,report]);
   await db.query("COMMIT");return report;
- }catch(e){const c=(e as {code?:string})?.code;console.error("CATALOG_PREVIEW_DIAGNOSTIC",JSON.stringify({phase,code:typeof c==="string"&&/^[A-Z0-9_]{2,32}$/.test(c)?c:"UNKNOWN"}));await db.query("ROLLBACK").catch(()=>{});throw e;}finally{await db.end();}
+ }catch(e){const err=e as {code?:string;constraint?:string;table?:string};const c=err?.code;const safe=(v:unknown)=>typeof v==="string"&&/^[a-zA-Z0-9_]{1,100}$/.test(v)?v:null;console.error("CATALOG_PREVIEW_DIAGNOSTIC",JSON.stringify({phase,table:safe(err?.table)??activeTable,constraint:safe(err?.constraint),code:typeof c==="string"&&/^[A-Z0-9_]{2,32}$/.test(c)?c:"UNKNOWN"}));await db.query("ROLLBACK").catch(()=>{});throw e;}finally{await db.end();}
 }
