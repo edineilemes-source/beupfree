@@ -1,6 +1,6 @@
 import pg from "pg";
 import {createHash} from "node:crypto";
-import {createReadStream,readFileSync,statSync} from "node:fs";
+import {createReadStream,readFileSync,statSync,statfsSync} from "node:fs";
 import {createInterface} from "node:readline";
 import {join} from "node:path";
 import {assessRakuten,inspectTracking,type RakutenRecord} from "./adapter";
@@ -77,8 +77,14 @@ export async function importPreview(stage:string,plan:string,refresh:string,acqu
   }
   phase="EMPTY_DATABASE";
   for(const t of Object.keys(cols) as Table[])if((await db.query("SELECT EXISTS(SELECT 1 FROM public."+t+" LIMIT 1) AS has")).rows[0].has)throw Error("PREVIEW_NOT_EMPTY");
+  function checkDisk(){
+   const disk=statfsSync("/workspaces");
+   if(disk.bavail*disk.bsize<1024**3)throw Error("PREVIEW_DISK_RESERVE");
+  }
+  checkDisk();
   async function insert(t:Table,rows:Row[]){
    activeTable=t;
+   checkDisk();
    for(let i=0;i<rows.length;i+=500)await db.query("INSERT INTO public."+t+"("+cols[t]+") SELECT "+cols[t]+" FROM jsonb_populate_recordset(NULL::public."+t+",$1::jsonb)",[JSON.stringify(rows.slice(i,i+500))]);
   }
   phase="READ_VERIFIED_ROWS";
@@ -125,6 +131,7 @@ export async function importPreview(stage:string,plan:string,refresh:string,acqu
    if(start%2000===0)console.error("CATALOG_PREVIEW_PROGRESS",products);
   }
   phase="VERIFY_REAL_REPOSITORY";
+  checkDisk();
   const filters={externalMerchantId:"43984",available:true};
   const total=await repo.countProducts(filters),sample=await repo.listProducts({...filters,page:1,pageSize:10,sort:"price-asc"}),facets=await repo.getFacets(filters);
   const c=(await db.query("SELECT (SELECT count(*)::int FROM public.products) products,(SELECT count(*)::int FROM public.product_variants) variants,(SELECT count(*)::int FROM public.offers) offers,(SELECT count(*)::int FROM public.offers WHERE active OR status='active') active,(SELECT count(*)::int FROM public.products WHERE catalog_status='published') published")).rows[0];

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Private commercial catalog; copies only the schema of the audited clone."""
-import argparse, hashlib, json, os, re, runpy, subprocess, sys
+import argparse, fcntl, hashlib, json, os, re, runpy, subprocess, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 DB="uppulse_rakuten_catalog_preview"
@@ -19,6 +19,7 @@ def main():
     p=argparse.ArgumentParser()
     for arg in ("stage","plan","refresh","acquisition","batch","stage-hash","offers-hash"):p.add_argument("--"+arg,required=True)
     p.add_argument("--rows",required=True,type=int)
+    p.add_argument("--reclaim-aborted-preview",action="store_true",help="Compact only verified empty tables in the private preview")
     a=p.parse_args()
     inbox=Path("/workspaces/uppulse-rakuten-inbox").resolve(strict=True)
     for k in ("stage","plan","refresh","acquisition"):
@@ -27,6 +28,10 @@ def main():
         setattr(a,k,str(v))
     if not all(re.fullmatch("[a-f0-9]{64}",v) for v in (a.batch,a.stage_hash,a.offers_hash)) or not 1<=a.rows<=200000:fail("PREVIEW_ARGS")
     m=runpy.run_path(str(ROOT/"scripts/provision-rakuten-preproduction.py"))
+    # Serialize provision/import attempts on the dedicated preview only.
+    m["check_private"](m["PRIVATE"],True)
+    lock=os.open(m["PRIVATE"]/".catalog-preview.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     print(json.dumps(m["preflight_existing"](a.batch,a.offers_hash,a.rows)),flush=True)
     state=m["owner_state"]()
     marker="uppulse-private-rakuten-preview:"+state["owner"]
@@ -59,6 +64,24 @@ def main():
         print(json.dumps({"status":"PRIVATE_REGULAR_PRICE_SCHEMA_APPLIED"}),flush=True)
     else:
         print(json.dumps({"status":"PRIVATE_REGULAR_PRICE_SCHEMA_READY"}),flush=True)
+    if a.reclaim_aborted_preview:
+        # Never compact a successful import or any table containing visible rows.
+        if sql(DB,"SELECT EXISTS(SELECT 1 FROM public.rakuten_preview_journal);")!="f":
+            fail("PREVIEW_RECLAIM_COMMITTED_BATCH")
+        if sql("postgres","SELECT count(*) FROM pg_stat_activity WHERE datname='"+DB+"';")!="0":
+            fail("PREVIEW_RECLAIM_ACTIVE_CONNECTIONS")
+        for t in TABLES.split(","):
+            if sql(DB,"SELECT EXISTS(SELECT 1 FROM public."+t+" LIMIT 1);")!="f":
+                fail("PREVIEW_RECLAIM_NONEMPTY")
+        before=int(sql(DB,"SELECT pg_database_size(current_database());"))
+        for t in TABLES.split(","):
+            sql(DB,"VACUUM (FULL, ANALYZE) public."+t+";")
+        after=int(sql(DB,"SELECT pg_database_size(current_database());"))
+        print(json.dumps({"status":"PRIVATE_ABORTED_STORAGE_RECLAIMED","beforeBytes":before,"afterBytes":after}),flush=True)
+    disk=os.statvfs("/workspaces")
+    free=disk.f_bavail*disk.f_frsize
+    print(json.dumps({"status":"PREVIEW_DISK_CHECK","freeMiB":free//(1024**2),"minimumMiB":2560}),flush=True)
+    if free<2560*1024**2:fail("PREVIEW_INSUFFICIENT_DISK")
     env=dict(os.environ)
     env["UPPULSE_RAKUTEN_PREVIEW_DATABASE_URL"]="postgresql://"+ROLE+":"+password+"@127.0.0.1:5437/"+DB
     cmd=["node","--import","tsx","scripts/rakuten-catalog-preview.ts",a.stage,a.plan,a.refresh,a.acquisition,a.batch,a.stage_hash,a.offers_hash,str(a.rows)]
