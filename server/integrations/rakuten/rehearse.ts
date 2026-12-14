@@ -60,8 +60,8 @@ export async function rehearseRefresh(dir:string,url:string,expectedBaseline:str
   if(!Number.isSafeInteger(m.counts?.NO_CHANGE)||m.counts.NO_CHANGE<0||m.counts.NO_CHANGE+count-counts.INSERT_CANDIDATE!==m.baselineRows)throw Error("REHEARSAL_BASELINE_RECONCILIATION");
   const conflicts=(await c.query("SELECT count(*)::int n FROM pg_temp.rehearsal_changes d LEFT JOIN pg_temp.rehearsal_offers o USING(identity_key) WHERE (d.kind='INSERT_CANDIDATE' AND o.identity_key IS NOT NULL) OR (d.kind<>'INSERT_CANDIDATE' AND (o.identity_key IS NULL OR o.content_hash IS DISTINCT FROM d.prior_hash))")).rows[0]?.n;
   if(conflicts!==0)throw Error("REHEARSAL_OPTIMISTIC_CONFLICT");
-  async function apply(){
-   const j=await c.query("INSERT INTO pg_temp.rehearsal_journal VALUES($1) ON CONFLICT DO NOTHING RETURNING batch_id",[batch]);
+  async function apply(journalBatch=batch){
+   const j=await c.query("INSERT INTO pg_temp.rehearsal_journal VALUES($1) ON CONFLICT DO NOTHING RETURNING batch_id",[journalBatch]);
    if(j.rowCount===0)return {inserted:0,updated:0,replayed:true};
    const ins=await c.query("INSERT INTO pg_temp.rehearsal_offers SELECT identity_key,next_hash,payload FROM pg_temp.rehearsal_changes WHERE kind='INSERT_CANDIDATE'");
    const upd=await c.query("UPDATE pg_temp.rehearsal_offers o SET content_hash=d.next_hash,payload=d.payload FROM pg_temp.rehearsal_changes d WHERE d.identity_key=o.identity_key AND d.prior_hash=o.content_hash AND d.kind IN ('COMMERCIAL_CHANGE_CANDIDATE','METADATA_CHANGE_CANDIDATE')");
@@ -78,7 +78,28 @@ export async function rehearseRefresh(dir:string,url:string,expectedBaseline:str
   const restored=(await c.query("SELECT count(*)::int n FROM pg_temp.rehearsal_offers")).rows[0]?.n;
   const different=(await c.query("SELECT count(*)::int n FROM pg_temp.rehearsal_offers o FULL JOIN (SELECT identity_key,payload FROM uppulse_stage.rakuten_offers WHERE batch_id=$1) b USING(identity_key) WHERE o.identity_key IS NULL OR b.identity_key IS NULL OR o.payload IS DISTINCT FROM b.payload",[m.baselineBatch])).rows[0]?.n;
   if(restored!==m.baselineRows||different!==0)throw Error("REHEARSAL_ROLLBACK_FAILED");
+  // Exercise non-empty writes even when the real feed has zero differences.
+  // Fixture payloads are explicitly synthetic and confined to pg_temp.
+  if(m.baselineRows<2)throw Error("REHEARSAL_FIXTURE_BASELINE_TOO_SMALL");
+  const sample=(await c.query("SELECT identity_key,content_hash FROM pg_temp.rehearsal_offers ORDER BY identity_key LIMIT 2")).rows;
+  const fixtureKey=createHash("sha256").update("fixture-insert:"+batch).digest("hex");
+  const fixtureHash=createHash("sha256").update("fixture-content:"+batch).digest("hex");
+  const fixtureJournal=createHash("sha256").update("fixture-journal:"+batch).digest("hex");
+  if(sample.length!==2||sample.some(x=>!hex.test(x.content_hash)||x.content_hash===fixtureHash))throw Error("REHEARSAL_FIXTURE_INVALID");
+  if((await c.query("SELECT count(*)::int n FROM pg_temp.rehearsal_offers WHERE identity_key=$1",[fixtureKey])).rows[0]?.n!==0)throw Error("REHEARSAL_FIXTURE_COLLISION");
+  await c.query("SAVEPOINT fixture_only");
+  await c.query("DELETE FROM pg_temp.rehearsal_changes");
+  const synthetic={fixture:true,publicationAllowed:false};
+  await c.query("INSERT INTO pg_temp.rehearsal_changes VALUES($1,'INSERT_CANDIDATE',NULL,$2,$3),($4,'COMMERCIAL_CHANGE_CANDIDATE',$5,$2,$3),($6,'REVIEW_NOT_SEEN',$7,NULL,NULL)",[fixtureKey,fixtureHash,synthetic,sample[0].identity_key,sample[0].content_hash,sample[1].identity_key,sample[1].content_hash]);
+  const fixtureFirst=await apply(fixtureJournal),fixtureReplay=await apply(fixtureJournal);
+  const fixtureRows=(await c.query("SELECT count(*)::int n FROM pg_temp.rehearsal_offers WHERE identity_key IN ($1,$2) AND content_hash=$3 AND payload->>'fixture'='true'",[fixtureKey,sample[0].identity_key,fixtureHash])).rows[0]?.n;
+  const fixturePreserved=(await c.query("SELECT count(*)::int n FROM pg_temp.rehearsal_offers WHERE identity_key=$1 AND content_hash=$2",[sample[1].identity_key,sample[1].content_hash])).rows[0]?.n;
+  if(fixtureFirst.inserted!==1||fixtureFirst.updated!==1||!fixtureReplay.replayed||fixtureReplay.inserted||fixtureReplay.updated||fixtureRows!==2||fixturePreserved!==1)throw Error("REHEARSAL_NONEMPTY_FIXTURE_FAILED");
+  await c.query("ROLLBACK TO SAVEPOINT fixture_only");
+  const fixtureDifference=(await c.query("SELECT count(*)::int n FROM pg_temp.rehearsal_offers o FULL JOIN (SELECT identity_key,payload,payload->>'contentHash' content_hash FROM uppulse_stage.rakuten_offers WHERE batch_id=$1) b USING(identity_key) WHERE o.identity_key IS NULL OR b.identity_key IS NULL OR o.payload IS DISTINCT FROM b.payload OR o.content_hash IS DISTINCT FROM b.content_hash",[m.baselineBatch])).rows[0]?.n;
+  const journalRestored=(await c.query("SELECT count(*)::int n FROM pg_temp.rehearsal_journal")).rows[0]?.n;
+  if(fixtureDifference!==0||journalRestored!==0)throw Error("REHEARSAL_FIXTURE_ROLLBACK_FAILED");
   await c.query("ROLLBACK");
-  return {status:"TEMP_TRANSACTION_REHEARSAL_PASS",baselineRows:m.baselineRows,insertedSimulated:first.inserted,updatedSimulated:first.updated,reviewPreserved:preserved,simulatedRows:after,replay:"PASS",rollback:"PASS",persistentWrites:0,commercialWrites:0,published:0,publicationAllowed:false};
+  return {status:"TEMP_TRANSACTION_REHEARSAL_PASS",syntheticNonempty:{inserted:1,updated:1,reviewPreserved:1,replay:"PASS",rollback:"PASS",persistentWrites:0},baselineRows:m.baselineRows,insertedSimulated:first.inserted,updatedSimulated:first.updated,reviewPreserved:preserved,simulatedRows:after,replay:"PASS",rollback:"PASS",persistentWrites:0,commercialWrites:0,published:0,publicationAllowed:false};
  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{input?.destroy();await c.end();}
 }
