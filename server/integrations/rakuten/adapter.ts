@@ -126,7 +126,7 @@ export function assessRakuten(record:RakutenRecord){
   v3.decision!=="ELIGIBLE"||v3.brandEvidence!=="APPROVED_SOURCE_BRAND"?v3.reason:null;
  return {decision:reason==="OUTSIDE_SPORT_FOOTWEAR"?"EXCLUDED" as const:reason?"REVIEW" as const:"CANDIDATE" as const,reason:reason??"SPORT_FOOTWEAR_CANDIDATE",brand:b.canonical,modelDocumented};
 }
-export async function auditRakutenFile(path:string,expectedMid:string,expectedSid:string,progress?:(rows:number)=>void,onCandidate?:(record:RakutenRecord)=>void){
+export async function auditRakutenFile(path:string,expectedMid:string,expectedSid:string,progress?:(rows:number)=>void,onCandidate?:(record:RakutenRecord)=>void,onRecord?:(record:RakutenRecord,decision:ReturnType<typeof assessRakuten>)=>void){
  const source=sourceFromFilename(path);
  if(source.mid!==expectedMid||source.sid!==expectedSid)throw Error("RAKUTEN_SOURCE_MISMATCH");
  let header:string[]|null=null,declared:number|null=null,total=0,parsed=0,invalid=0,quoteRecoveryCandidates=0,rawBytes=0,compressedBytes=0;
@@ -178,6 +178,7 @@ export async function auditRakutenFile(path:string,expectedMid:string,expectedSi
   add(trackingReasons,link.reason);limitedAdd(offerPrefixes,link.offerPrefix);
   add(destinationTypes,link.destination+":"+link.scheme+":"+link.type+":"+link.idShape);
   const result=assessRakuten(record);
+  onRecord?.(record,result);
   add(counts,result.decision);add(reasons,result.reason);
   if(result.brand)add(brands,result.brand);
   add(priceStates,record.priceIssues.length?"REVIEW_REQUIRED":record.price.status);
