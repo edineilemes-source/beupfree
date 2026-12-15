@@ -229,13 +229,13 @@ function PromoTile({ product }: { product: CatalogProduct }) {
           type="button"
           size="sm"
           className="mt-3 w-full"
-          disabled={!demonstrative && !commercialOfferLink(product.bestOffer?.affiliateUrl)}
+          disabled={!demonstrative && !commercialOfferLink(product.bestOffer?.affiliateUrl || product.bestOffer?.previewTestUrl)}
           onClick={() => {
             if (demonstrative) requestDemoProductNotice(product.bestOffer?.referenceUrl ?? undefined);
-            else { const href=commercialOfferLink(product.bestOffer?.affiliateUrl); if(href)window.open(href, "_blank", "noopener,noreferrer"); }
+            else { const href=commercialOfferLink(product.bestOffer?.affiliateUrl || product.bestOffer?.previewTestUrl); if(href)window.open(href, "_blank", "noopener,noreferrer"); }
           }}
         >
-          {demonstrative ? "Ver referência" : commercialOfferLink(product.bestOffer?.affiliateUrl) ? "Ver oferta" : "Link indisponível"}
+          {demonstrative ? "Ver referência" : commercialOfferLink(product.bestOffer?.affiliateUrl || product.bestOffer?.previewTestUrl) ? (product.bestOffer?.previewTestUrl ? "Testar produto na loja (sem comissão)" : "Ver oferta") : "Link indisponível"}
         </Button>
       </div>
     </div>
@@ -497,6 +497,7 @@ export default function CatalogV2() {
                 image={product.mainImageUrl || ""}
                 category={categoryNameOf(product)}
                 affiliateUrl={product.bestOffer?.affiliateUrl || "#"}
+                previewTestUrl={product.bestOffer?.previewTestUrl ?? undefined}
                 referenceUrl={product.bestOffer?.referenceUrl ?? undefined}
                 marketplaceName={product.bestOffer?.marketplaceName ?? undefined}
                 sellerName={product.bestOffer?.sellerName ?? undefined}
