@@ -92,3 +92,16 @@ test("federated recommended sort binds a timestamp parameter and preserves LIMIT
  assert.deepEqual(calls[1].params,[21,0]);
  assert.doesNotMatch(calls[1].sql,/::timestamptz/);
 });
+
+test("federated facets share identical scopes without collapsing selected dimensions",async()=>{
+ const calls:{sql:string;params:unknown[]}[]=[];
+ const repo=new PgCatalogSearchProjectionRepository({query:async(sql:string,params:unknown[])=>{calls.push({sql,params});return {rows:[{facets:{}}]}}} as any,false,true);
+ await repo.getFacets({selectedBrandsOnly:true,available:true});
+ assert.equal((calls[0].sql.match(/FROM catalog_search_products c/g)??[]).length,1);
+ assert.match(calls[0].sql,/AS MATERIALIZED/);
+ await repo.getFacets({selectedBrandsOnly:true,available:true,brands:["Nike"],sizes:[40]});
+ assert.equal((calls[1].sql.match(/FROM catalog_search_products c/g)??[]).length,3);
+ assert.ok(calls[1].params.some(p=>Array.isArray(p)&&p.includes(40)));
+ assert.match(calls[1].sql,/facet_brands AS MATERIALIZED/);
+ assert.match(calls[1].sql,/facet_sizes AS MATERIALIZED/);
+});
