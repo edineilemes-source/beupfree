@@ -10,6 +10,14 @@ spec=importlib.util.spec_from_file_location("uppulse_bridge",FILE)
 bridge=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
 class BridgeContract(unittest.TestCase):
+ def test_tracking_account_gate_never_claims_redirect_or_commission(self):
+  data={"status":"NETSHOES_TRACKING_ACCOUNT_AUDITED","rows":74284,"matched":74284,"invalid":0,"mismatched":0,"dashboardProductLinkRows":1,"affiliateAccountVerified":True,"redirectVerified":False,"commissionVerified":False,"dbWrites":0,"published":0}
+  self.assertTrue(bridge.safe_tracking_account(data)["affiliateAccountVerified"])
+  partial={**data,"matched":74283,"mismatched":1,"affiliateAccountVerified":False}
+  self.assertFalse(bridge.safe_tracking_account(partial)["affiliateAccountVerified"])
+  for bad in ({"commissionVerified":True},{"redirectVerified":True},{"matched":74283},{"published":1}):
+   with self.assertRaises(RuntimeError):bridge.safe_tracking_account({**data,**bad})
+
  def test_size_and_measurement_fixed_actions(self):
   sha="a"*40
   for action,method in (("AUDITAR_NUMERACAO_NETSHOES","audit_netshoes_size"),("MEDIR_VITRINE_NETSHOES","measure_netshoes_preview")):
