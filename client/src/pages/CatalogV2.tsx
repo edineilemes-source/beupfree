@@ -4,7 +4,7 @@ import MasterOffers from "@/components/MasterOffers";
 import {DEMOGRAPHIC_FILTER_VERSION} from "@shared/demographicTaxonomy";
 import {COLOR_FILTER_CONTRACT_VERSION} from "@shared/colorTaxonomy";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
@@ -313,7 +313,7 @@ export default function CatalogV2() {
     queryFn: async ({ pageParam }) => {
       if (import.meta.env.DEV && import.meta.env.VITE_ORGANIZER_PREVIEW === "true") return demoCatalogResponse();
       const params = catalogRequestParams(filters, query, sortMode, Number(pageParam), PAGE_SIZE);
-      const res = await fetch(`/api/products?${params}`);
+      const res = await fetch(`/api/products?${params}&view=products`);
       if (!res.ok) {
         if (res.status === 400) {
           const body = await res.json().catch(() => null);
@@ -334,6 +334,21 @@ export default function CatalogV2() {
     },
   });
   const data = pagesData?.pages[0];
+  // Do not compete with the first product query. Exact cross-facets load
+  // independently after the first page; subsequent pages never recalculate them.
+  const facetQuery = useQuery<ProductsResponse>({
+    queryKey: ["/api/products/facets", COLOR_FILTER_CONTRACT_VERSION, DEMOGRAPHIC_FILTER_VERSION, query, filters],
+    enabled: data?.serverDriven===true && !data.facets,
+    staleTime: 30000,
+    queryFn: async ({signal}) => {
+      const params = catalogRequestParams(filters,query,sortMode,1,PAGE_SIZE);
+      const res = await fetch(`/api/products?${params}&view=facets`,{signal});
+      if(!res.ok)throw new Error("Falha ao carregar filtros");
+      const response=await res.json() as ProductsResponse;
+      if(!response.facets||response.catalogSource!=="operational")throw new Error("Filtros indisponíveis");
+      return response;
+    },
+  });
   const preview37=data?.selectedBrandPolicy===true || import.meta.env.VITE_UPPULSE_37_PREVIEW==="true";
   const products = useMemo(() => {
     const seen = new Set<string>();
@@ -374,7 +389,8 @@ export default function CatalogV2() {
   );
   const serverDriven=data?.serverDriven===true;
   const localFilters = useMemo(() => localCatalogFilters(filters), [filters]);
-  const facets = useMemo(() => serverDriven&&data?.facets?data.facets:computeCrossFacets(searched, localFilters), [serverDriven,data?.facets,searched, localFilters]);
+  const exactFacets=data?.facets??facetQuery.data?.facets;
+  const facets = useMemo(() => exactFacets??computeCrossFacets(searched, localFilters), [exactFacets,searched,localFilters]);
   const filtered = useMemo(() => serverDriven?products:applyFilters(searched, localFilters), [serverDriven,products,searched, localFilters]);
   const sorted = useMemo(() => {
     const next = [...filtered];
@@ -456,7 +472,7 @@ export default function CatalogV2() {
 
         <CatalogResults
           sidebar={
-            <CatalogFilterSidebar
+            serverDriven&&!exactFacets ? <div className="p-4 text-sm text-muted-foreground" role="status">{facetQuery.isError ? <Button variant="outline" onClick={()=>void facetQuery.refetch()}>Tentar carregar filtros</Button> : "Carregando filtros do catálogo..."}</div> : <CatalogFilterSidebar
               facets={facets}
               filters={filters}
               onToggle={toggle}
