@@ -98,6 +98,7 @@ def parse(action,body):
   if not allowed:raise ValueError("PREVIEW_BRANCH_OR_PORT_NOT_ALLOWED")
  if "commit" in d and (not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"])):raise ValueError("BAD_SHA")
  if "port" in d and (type(d["port"]) is not int or d["port"] not in PORTS):raise ValueError("BAD_PORT")
+ if action=="PREVIEW" and d.get("port")==5017:raise ValueError("NETSHOES_PREVIEW_REQUIRED")
  return d
 def snapshot(sha,branch=BRANCH):
  if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH,HOMOLOG_BRANCH,MAIN_BRANCH,VISUAL_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
@@ -287,7 +288,7 @@ def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
   cmd(["npx","playwright","test","--config=playwright.mission11-ai.config.ts"],
    cwd=path,timeout=600,env=browser_env)
  if branch in PRODUCTION_LIKE_BRANCHES:
-  result=json.loads(cmd(["curl","-fsS","--max-time","20","http://127.0.0.1:"+str(port)+"/api/products?limit=1"],timeout=25))
+  result=json.loads(cmd(["curl","-fsS","--max-time","45" if rakuten else "20","http://127.0.0.1:"+str(port)+"/api/products?limit=1"],timeout=50 if rakuten else 25))
   facets=result.get("facets",{})
   if result.get("catalogSource")!="operational" or result.get("demonstrative") is not False or result.get("selectedBrandPolicy") is not True or not result.get("products") or len(facets.get("brands",[]))!=37 or len(facets.get("modalidades",[]))!=21:raise RuntimeError("MAIN_PREVIEW_CATALOG_NOT_VERIFIED")
  if rakuten:
@@ -632,10 +633,10 @@ def execute(action,args):
    "; no files or database were altered")
  if action=="STATUS":
   local=cmd(["git","rev-parse","HEAD"])
-  remote=cmd(["git","ls-remote","origin","refs/heads/"+BRANCH]).split()[0]
+  remote=cmd(["git","ls-remote","origin","refs/heads/"+MAIN_BRANCH]).split()[0]
   dirty=bool(cmd(["git","status","--porcelain","--untracked-files=no"]))
   managed=[p for p in sorted(PORTS) if own(p)]
-  return ("Bridge v"+VERSION+" online. GitHub canonical branch: "+BRANCH+
+  return ("Bridge v"+VERSION+" online. GitHub canonical branch: "+MAIN_BRANCH+
    "; local SHA: "+local[:12]+"; GitHub SHA: "+remote[:12]+
    "; same SHA: "+str(local==remote)+
    "; local tracked changes: "+str(dirty)+
