@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.1"
+VERSION="1.5.2"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -215,6 +215,13 @@ def private_rakuten_env(path):
  result=cmd(["docker","exec","beupfree-preproduction-pg17","psql","-X","-qAt","-U","postgres","-d",database,"-c",query],timeout=20)
  if result!="1":raise RuntimeError("NETSHOES_PREVIEW_JOURNAL")
  return {"UPPULSE_RAKUTEN_PRIVATE_PREVIEW":"true","UPPULSE_RAKUTEN_PREVIEW_DATABASE_URL":url,"PGOPTIONS":"-c default_transaction_read_only=on"}
+def safe_tracking_account(data):
+ keys=("rows","matched","invalid","mismatched","dashboardProductLinkRows","dbWrites","published")
+ if not isinstance(data,dict) or data.get("status")!="NETSHOES_TRACKING_ACCOUNT_AUDITED" or any(type(data.get(k)) is not int or not 0<=data[k]<=74284 for k in keys):
+  raise RuntimeError("NETSHOES_TRACKING_RESULT_INVALID")
+ if data["rows"]!=74284 or data["rows"]!=data["matched"]+data["invalid"]+data["mismatched"] or data["dashboardProductLinkRows"]>data["matched"] or data["dbWrites"]!=0 or data["published"]!=0 or data.get("affiliateAccountVerified") is not (data["matched"]==data["rows"]) or data.get("redirectVerified") is not False or data.get("commissionVerified") is not False:
+  raise RuntimeError("NETSHOES_TRACKING_RESULT_INVARIANT")
+ return {"status":data["status"],**{k:data[k] for k in keys},"affiliateAccountVerified":data["affiliateAccountVerified"],"redirectVerified":False,"commissionVerified":False}
 def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
  if rakuten and (branch!=MAIN_BRANCH or port!=5017):raise RuntimeError("NETSHOES_PREVIEW_SCOPE")
  if port==5017 and not rakuten:raise RuntimeError("NETSHOES_PREVIEW_REQUIRED")
@@ -263,6 +270,8 @@ def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
   if rakuten:
    env.update(private_rakuten_env(path))
    env["SESSION_SECRET"]=secrets.token_hex(32)
+   tracking_report=safe_tracking_account(json.loads(cmd(["node","--import","tsx","scripts/rakuten-tracking-account-audit.ts"],cwd=path,timeout=300,env=env)))
+   env["UPPULSE_RAKUTEN_PREVIEW_TRACKING_VERIFIED"]="true" if tracking_report["affiliateAccountVerified"] else "false"
    master=cmd(["node","--import","tsx","scripts/rakuten-master-review.ts"],cwd=path,timeout=300,env=env)
    master_report=json.loads(master)
    if master_report.get("status")!="MASTER_REVIEW_READY" or master_report.get("masterWrites")!=0 or master_report.get("published")!=0:raise RuntimeError("NETSHOES_MASTER_REVIEW_FAILED")
@@ -293,8 +302,10 @@ def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
   if result.get("catalogSource")!="operational" or result.get("demonstrative") is not False or result.get("selectedBrandPolicy") is not True or not result.get("products") or len(facets.get("brands",[]))!=37 or len(facets.get("modalidades",[]))!=21:raise RuntimeError("MAIN_PREVIEW_CATALOG_NOT_VERIFIED")
  if rakuten:
   data=json.loads(cmd(["curl","-fsS","--max-time","45","http://127.0.0.1:5017/api/products?limit=1&merchant=Netshoes"],timeout=50))
-  if data.get("total")!=74284 or not data.get("products") or data["products"][0].get("bestOffer",{}).get("affiliateUrl") is not None:raise RuntimeError("NETSHOES_PREVIEW_DATA_FAILED")
-  return "Private combined preview HTTP "+status+"; Netshoes rows="+str(data["total"])+"; Master review="+json.dumps(master_report)+"; PORTS -> 5017 -> Open in Browser (private)"
+  if data.get("total")!=74284 or not data.get("products"):raise RuntimeError("NETSHOES_PREVIEW_DATA_FAILED")
+  offer=data["products"][0].get("bestOffer") or {}
+  if (offer.get("affiliateTrackingPending") is not (not tracking_report["affiliateAccountVerified"]) or bool(offer.get("affiliateUrl")) is not tracking_report["affiliateAccountVerified"]):raise RuntimeError("NETSHOES_PREVIEW_TRACKING_GATE")
+  return "Private combined preview HTTP "+status+"; Netshoes rows="+str(data["total"])+"; Tracking="+json.dumps(tracking_report)+"; Master review="+json.dumps(master_report)+"; PORTS -> 5017 -> Open in Browser (private)"
  return "Preview OK HTTP "+status+"; profile "+profile+" passed. Codespaces PORTS -> "+str(port)+" -> Open in Browser"
 def stop(port):
  d=own(port)
