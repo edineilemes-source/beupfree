@@ -10,6 +10,7 @@ export interface CatalogBestOffer {
   discountPercent: number | null;
   affiliateUrl: string;
   referenceUrl?: string | null;
+  previewTestUrl?: string | null;
   marketplaceName?: string | null;
   sellerName?: string | null;
   storeLabel?: string | null;
