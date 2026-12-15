@@ -514,6 +514,7 @@ export default function CatalogV2() {
                 category={categoryNameOf(product)}
                 affiliateUrl={product.bestOffer?.affiliateUrl || "#"}
                 previewTestUrl={product.bestOffer?.previewTestUrl ?? undefined}
+                skuSize={product.sizeOrigin==="NETSHOES_SKU_INFERRED"?product.normalizedSizes?.[0]:undefined}
                 referenceUrl={product.bestOffer?.referenceUrl ?? undefined}
                 marketplaceName={product.bestOffer?.marketplaceName ?? undefined}
                 sellerName={product.bestOffer?.sellerName ?? undefined}
