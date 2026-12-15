@@ -197,3 +197,16 @@ test("existing installed preview agent automatically activates 37-brand policy o
   }
  }
 });
+
+test("first product response skips facets; facet-only response skips product list",async()=>{
+ enable();try{
+  let lists=0,facets=0,counts=0;
+  const mocked:any={...repo,listProducts:async()=>{lists++;return[row]},getFacets:async()=>{facets++;return{sizes:[{value:"40",count:1}]}},countProducts:async()=>{counts++;return 1}};
+  const handlers=createOperationalPublicCatalogHandlers(()=>mocked),first=response(),second=response(),legacy=response();
+  await handlers.list(request({view:"products",tamanho:"40"}),first,()=>assert.fail());
+  assert.equal(first.body.products.length,1);assert.equal(first.body.facets,undefined);assert.deepEqual([lists,facets,counts],[1,0,1]);
+  await handlers.list(request({view:"facets",tamanho:"40"}),second,()=>assert.fail());
+  assert.deepEqual(second.body.products,[]);assert.deepEqual(second.body.facets.sizes,[{label:"40",count:1}]);assert.deepEqual([lists,facets,counts],[1,1,2]);
+  await handlers.list(request(),legacy,()=>assert.fail());assert.equal(legacy.body.products.length,1);assert.ok(legacy.body.facets);
+ }finally{disable()}
+});
