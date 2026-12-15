@@ -31,6 +31,7 @@ interface ProductCardProps {
   affiliateUrl: string;
   referenceUrl?: string;
   previewTestUrl?: string;
+  skuSize?: number;
   marketplaceName?: string;
   sellerName?: string;
   freeShipping?: boolean;
@@ -54,6 +55,7 @@ export default function ProductCard({
   affiliateUrl,
   referenceUrl,
   previewTestUrl,
+  skuSize,
   marketplaceName,
   sellerName,
   freeShipping,
@@ -211,6 +213,7 @@ export default function ProductCard({
 
         <ProductBadges badges={badges} productId={id} className="mt-2" />
 
+        {skuSize!==undefined && <p className="text-xs text-muted-foreground mt-1">Numeração {skuSize} BR · identificada pelo SKU</p>}
         <Button
           className="mt-3 w-full gap-2"
           variant={soldOut ? "outline" : "default"}
