@@ -11,6 +11,7 @@ import {isProductionRelease} from "./productionRelease";
 
 let operationalPool:pg.Pool|undefined;
 let netshoesPool:pg.Pool|undefined;
+let federatedPreview: FederatedPreviewRepository|undefined;
 export function privateRakutenPreview(env:NodeJS.ProcessEnv=process.env){
  if(env.UPPULSE_RAKUTEN_PRIVATE_PREVIEW!=="true")return false;
  const url=new URL(env.UPPULSE_RAKUTEN_PREVIEW_DATABASE_URL??"");
@@ -26,7 +27,7 @@ function repository():CatalogSearchProjectionRepository{
  operationalPool??=new pg.Pool({connectionString:process.env.AWIN_CURATOR_DATABASE_URL,max:4,application_name:"uppulse_public_catalog"});
  if(!preview)return new PgCatalogSearchProjectionRepository(operationalPool,isProductionRelease());
  netshoesPool??=new pg.Pool({connectionString:process.env.UPPULSE_RAKUTEN_PREVIEW_DATABASE_URL,max:3,options:"-c default_transaction_read_only=on",application_name:"uppulse_private_netshoes"});
- return new FederatedPreviewRepository(new PgCatalogSearchProjectionRepository(operationalPool,false,true),new PgCatalogSearchProjectionRepository(netshoesPool,false,true));
+ return federatedPreview??=new FederatedPreviewRepository(new PgCatalogSearchProjectionRepository(operationalPool,false,true),new PgCatalogSearchProjectionRepository(netshoesPool,false,true));
 }
 function enabled(){return resolvePublicCatalogSource(process.env)==="operational"}
 function brandPreviewOnly(){
@@ -40,7 +41,7 @@ function brandPreviewOnly(){
 }
 function numeric(value:unknown){if(typeof value!=="string"||!value.trim())return undefined;const parsed=Number(value);return Number.isFinite(parsed)?parsed:undefined}
 function list(value:unknown){return typeof value==="string"?value.split(",").map(item=>item.trim()).filter(Boolean):undefined}
-function offer(row:any){const current=Number(row.current_price),previous=Number(row.previous_price);return{id:row.representative_offer_id,currentPrice:row.current_price,originalPrice:row.promotion_status==="REGULAR_PRICE"?null:row.previous_price,discountPercent:Number(row.discount_percent),priceState:row.promotion_status??"PROMOTION_CONFIRMED",affiliateUrl:row.private_tracking_pending?null:row.affiliate_url,affiliateTrackingPending:row.private_tracking_pending===true,marketplaceName:row.merchant_name,sellerName:row.merchant_name,storeLabel:row.merchant_name,freeShipping:false,lastSeenAt:row.source_updated_at,formattedPrice:`R$ ${current.toFixed(2).replace(".",",")}`,formattedOriginalPrice:row.promotion_status!=="REGULAR_PRICE"&&Number.isFinite(previous)?`R$ ${previous.toFixed(2).replace(".",",")}`:null,demonstrative:false}}
+function offer(row:any){const current=Number(row.current_price),previous=Number(row.previous_price);return{id:row.representative_offer_id,currentPrice:row.current_price,originalPrice:row.promotion_status==="REGULAR_PRICE"?null:row.previous_price,discountPercent:Number(row.discount_percent),priceState:row.promotion_status??"PROMOTION_CONFIRMED",affiliateUrl:row.private_tracking_pending?null:row.affiliate_url,affiliateTrackingPending:row.private_tracking_pending===true,previewTestUrl:row.private_tracking_pending?row.preview_test_url??null:null,marketplaceName:row.merchant_name,sellerName:row.merchant_name,storeLabel:row.merchant_name,freeShipping:false,lastSeenAt:row.source_updated_at,formattedPrice:`R$ ${current.toFixed(2).replace(".",",")}`,formattedOriginalPrice:row.promotion_status!=="REGULAR_PRICE"&&Number.isFinite(previous)?`R$ ${previous.toFixed(2).replace(".",",")}`:null,demonstrative:false}}
 function product(row:any){return{gender:GENDERS.find(x=>x.value===row.gender_normalized)?.value??null,ageGroup:AGE_GROUPS.find(x=>x.value===row.age_group_normalized)?.value??null,normalizedSizes:row.normalized_sizes??[],activities:row.activities??[],demographicTaxonomyVersion:row.demographic_taxonomy_version??null,id:row.product_id,mainName:row.product_name,mainImageUrl:row.primary_image_url,primaryColor:row.normalized_colors?.[0]??null,colors:(row.normalized_colors??[]).map((color:string)=>({name:color,normalized:CANONICAL_COLORS.find(c=>c.label===color)?.id??color,source:"marketplace_variation"})),canonicalColorIds:row.color_taxonomy_version===COLOR_TAXONOMY_VERSION?(row.normalized_colors??[]).flatMap((label:string)=>{const c=CANONICAL_COLORS.find(c=>c.label===label);return c?[c.id]:[];}):[],colorFamilyIds:row.color_taxonomy_version===COLOR_TAXONOMY_VERSION?(row.color_family_ids??[]):[],colorTaxonomyVersion:row.color_taxonomy_version??null,catalogStatus:row.private_tracking_pending?"draft":"published",slug:row.product_id,brand:{name:brandPreviewOnly()?(findSelectedBrandFromField(row.brand_raw)?.canonical??row.brand_raw):row.brand_raw,slug:row.brand_normalized},category:{name:row.universe,slug:String(row.universe).toLowerCase()},averageRating:null,totalReviews:0,catalogSource:"operational",demonstrative:false}}
 export function operationalFilters(query:any):Omit<SearchProjectionFilters,"page"|"pageSize"|"sort"> {
  const shipping=list(query.frete)??[],types=list(query.tipo)??[],ratings=list(query.avaliacao)??[];
