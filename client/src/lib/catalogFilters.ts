@@ -25,6 +25,7 @@ export interface CatalogProduct {
   gender?: Gender|null;
   ageGroup?: AgeGroup|null;
   normalizedSizes?: number[];
+  sizeOrigin?: string|null;
   activities?: string[];
   demographicTaxonomyVersion?: string|null;
   mainImageUrl: string | null;
