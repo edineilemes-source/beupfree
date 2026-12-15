@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.0"
+VERSION="1.5.1"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -57,7 +57,7 @@ def parse(action,body):
   return {}
  try:d=json.loads(body)
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
- if action in {"PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES"}:
+ if action in {"PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES"}:
   if not isinstance(d,dict) or set(d)!={"commit"} or not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("NETSHOES_PREVIEW_SHA")
   return d
  if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
@@ -440,7 +440,57 @@ def audit_netshoes_master(sha):
    if os.path.exists(tmp):os.unlink(tmp)
   return "Netshoes Master read-only: "+json.dumps(report,ensure_ascii=False)
  finally:shutil.rmtree(path,ignore_errors=True)
+def audit_netshoes_size(sha):
+ path=snapshot(sha,MAIN_BRANCH)
+ try:
+  env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ")}
+  data=json.loads(cmd(["node","--import","tsx","scripts/rakuten-size-link-audit.ts"],cwd=path,timeout=360,env=env))
+  ints=("rows","structuredSize","structuredBR","explicitTitle","explicitDescription","skuNumeric","rawMatched","validLinks","distinctTrackingAccounts","linkHasSizeParam","verifiedSizes","dbWrites","published")
+  if data.get("status")!="NETSHOES_SIZE_LINK_EVIDENCE" or data.get("rows")!=74284 or any(type(data.get(k)) is not int or not 0<=data[k]<=74284 for k in ints) or any(data[k]!=0 for k in ("verifiedSizes","dbWrites","published")) or data.get("affiliateAccountVerified") is not False:
+   raise RuntimeError("NETSHOES_SIZE_RESULT_INVALID")
+  # Aggregate only, never print a source title, URL, tracking ID or credential.
+  if type(data.get("rawSourceAvailable")) is not bool or data["rawMatched"]!=(74284 if data["rawSourceAvailable"] else 0):raise RuntimeError("NETSHOES_SIZE_COVERAGE")
+  def counts(key,pattern,limit):
+   values=data.get(key)
+   if not isinstance(values,dict) or len(values)>limit or any(not re.fullmatch(pattern,k) or type(v) is not int or not 0<=v<=74284 for k,v in values.items()):raise RuntimeError("NETSHOES_SIZE_RESULT_INVALID")
+   return values
+  fields=data.get("fields")
+  if not isinstance(fields,list) or len(fields)!=(10 if data["rawSourceAvailable"] else 0):raise RuntimeError("NETSHOES_SIZE_RESULT_INVALID")
+  for i,row in enumerate(fields):
+   if not isinstance(row,dict) or set(row)!={"field","nonempty","explicitBR","numericSizeLike"} or row["field"]!=29+i or any(type(row[k]) is not int or not 0<=row[k]<=74284 for k in ("nonempty","explicitBR","numericSizeLike")):raise RuntimeError("NETSHOES_SIZE_RESULT_INVALID")
+  report={"status":data["status"],**{k:data[k] for k in ints},"rawSourceAvailable":data["rawSourceAvailable"],"classes":counts("classes",r"(?:[0-9]{1,4}|other)",40),"skuSuffix":counts("skuSuffix",r"[0-9]{2}",40),"fields":fields,"affiliateAccountVerified":False}
+  fd,tmp=tempfile.mkstemp(prefix=".netshoes-size-",dir=S)
+  try:
+   with os.fdopen(fd,"w") as out:
+    json.dump({"commit":sha,"evidence":report},out);out.flush();os.fsync(out.fileno())
+   os.replace(tmp,S/"netshoes-size-link-report.json")
+  finally:
+   if os.path.exists(tmp):os.unlink(tmp)
+  return "Netshoes size/link read-only: "+json.dumps(report,separators=(",",":"))
+ finally:shutil.rmtree(path,ignore_errors=True)
+def measure_netshoes_preview(sha):
+ from concurrent.futures import ThreadPoolExecutor
+ from urllib.request import urlopen
+ d=own(5017)
+ if not d or d.get("commit")!=sha:raise RuntimeError("NETSHOES_MEASURE_SHA_NOT_RUNNING")
+ def request(query):
+  start=time.monotonic()
+  with urlopen("http://127.0.0.1:5017/api/products?"+query,timeout=45) as res:
+   data=json.loads(res.read(2*1024*1024))
+   if res.status!=200 or not data.get("products") or data.get("catalogSource")!="operational":raise RuntimeError("NETSHOES_MEASURE_RESPONSE")
+   if "merchant=Netshoes" in query and data.get("total")!=74284:raise RuntimeError("NETSHOES_MEASURE_COUNT")
+  return round((time.monotonic()-start)*1000)
+ queries=["limit=21","limit=21&merchant=Netshoes","limit=21&merchant=Netshoes&sort=price-asc"]
+ results=[]
+ for q in queries:
+  first=request(q)
+  second=request(q)
+  with ThreadPoolExecutor(max_workers=4) as pool:batch=list(pool.map(request,[q]*4))
+  results.append({"firstMs":first,"repeatMs":second,"parallel4Ms":batch})
+ return "Netshoes API latency (loopback, no external links): "+json.dumps({"commit":sha,"queries":results,"concurrency":4,"requests":18,"dbWrites":0})
 def execute(action,args):
+ if action=="AUDITAR_NUMERACAO_NETSHOES":return audit_netshoes_size(args["commit"])
+ if action=="MEDIR_VITRINE_NETSHOES":return measure_netshoes_preview(args["commit"])
  if action=="AUDITAR_MASTER_NETSHOES":return audit_netshoes_master(args["commit"])
  if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
   container,host,port,database,user,_,_,_=catalog_database()
@@ -695,7 +745,7 @@ def cycle(fast=False):
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES"}:continue
   # Only consumer preview 5015 (read-only) and read-only diagnostics
   # bypass the commercial lane. Curadoria 5013 remains serialized.
   body=issue_body(item)
