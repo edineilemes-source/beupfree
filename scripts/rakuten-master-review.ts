@@ -17,31 +17,53 @@ async function main(){
   AND jsonb_array_length(v.attributes->'masterLinkSuggestions')>0
   ORDER BY v.id`)).rows;
   let pairs=0,missing=0,conflict=0,modelReview=0,currentMasterReview=0;
+  let referenceNotFound=0,referenceScopeMismatch=0,referenceAmbiguous=0,referenceWithoutProjection=0,referenceIneligible=0,referenceInactive=0,inactiveCorroborated=0,activeCorroborated=0,identifierConflict=0,brandConflict=0,modelConflict=0;
   const masters=new Map<string,boolean>();
   const targets=new Map<string,any>();
   for(const row of rows){
-   const source=parseProductIdentity({name:row.product_name,brand:row.brand_raw});
+   const gtin=canonicalGtin(row.gtin);
+   const source=parseProductIdentity({name:row.product_name,brand:row.brand_raw,gtin:gtin??undefined});
    const brand=findSelectedBrandFromField(row.brand_raw)?.canonical;
    for(const suggestion of row.suggestions){
     pairs++;
     if(!suggestion||![suggestion.variantId,suggestion.productId,suggestion.merchantId].every(x=>typeof x==="string"&&x.length>0&&x.length<150)){conflict++;continue}
     const key=JSON.stringify([suggestion.variantId,suggestion.productId,suggestion.merchantId]);
     if(!targets.has(key)){
-     const ref=await current.query(`SELECT v.gtin,v.ean,v.upc,c.product_name,c.brand_raw
-      FROM product_variants v JOIN catalog_search_products c ON c.product_id=v.product_id AND c.merchant_id=v.merchant_id AND c.provider_id=v.provider_id
-      WHERE v.id=$1 AND v.product_id=$2 AND v.merchant_id=$3 AND v.active AND c.available AND c.catalog_state='CATALOG_ELIGIBLE' AND c.universe='SNEAKER_CONFIRMED'`,
-      [suggestion.variantId,suggestion.productId,suggestion.merchantId]);
-     targets.set(key,ref.rows.length===1?ref.rows[0]:null);
+     // Resolve identity first, then evaluate availability separately. Never
+     // mistake an inactive variant for an absent record.
+     const ref=await current.query(`SELECT v.product_id,v.merchant_id,v.active,v.gtin,v.ean,v.upc,cp.code provider_code,
+      p.main_name, b.name registry_brand,c.product_name,c.brand_raw,c.product_id projection_id,
+      c.available,c.catalog_state,c.universe
+      FROM product_variants v JOIN products p ON p.id=v.product_id
+      JOIN commerce_providers cp ON cp.id=v.provider_id LEFT JOIN brands b ON b.id=p.brand_id
+      LEFT JOIN catalog_search_products c ON c.product_id=v.product_id AND c.merchant_id=v.merchant_id AND c.provider_id=v.provider_id
+      WHERE v.id=$1`,[suggestion.variantId]);
+     targets.set(key,ref.rows);
     }
-    const target=targets.get(key);if(!target){missing++;continue}
-    const gtin=canonicalGtin(row.gtin),targetGtins=[target.gtin,target.ean,target.upc].map(canonicalGtin).filter(Boolean);
-    if(!brand||brand!==findSelectedBrandFromField(target.brand_raw)?.canonical||!gtin||!targetGtins.includes(gtin)||
-      matchProductIdentities(source,parseProductIdentity({name:target.product_name,brand:target.brand_raw})).masterDecision!=="AUTO_MATCH"){conflict++;continue}
+    const refs=targets.get(key) as any[];
+    if(!refs.length){missing++;referenceNotFound++;continue}
+    const scoped=refs.filter(t=>t.product_id===suggestion.productId&&t.merchant_id===suggestion.merchantId&&t.provider_code==="awin");
+    if(!scoped.length){missing++;referenceScopeMismatch++;continue}
+    if(scoped.length!==1){conflict++;referenceAmbiguous++;continue}
+    const target=scoped[0];
+    if(!target.projection_id)referenceWithoutProjection++;
+    const eligible=Boolean(target.projection_id&&target.available&&target.catalog_state==="CATALOG_ELIGIBLE"&&target.universe==="SNEAKER_CONFIRMED");
+    if(!eligible)referenceIneligible++;
+    if(!target.active)referenceInactive++;
+    const targetGtins=[...new Set([target.gtin,target.ean,target.upc].map(canonicalGtin).filter(Boolean))];
+    if(!gtin||targetGtins.length!==1||targetGtins[0]!==gtin){conflict++;identifierConflict++;continue}
+    const registry=findSelectedBrandFromField(target.registry_brand)?.canonical;
+    const projected=findSelectedBrandFromField(target.brand_raw)?.canonical;
+    if(!brand||brand!==(projected??registry)||(target.registry_brand&&target.brand_raw&&(!registry||!projected||registry!==projected))){conflict++;brandConflict++;continue}
+    const match=matchProductIdentities(source,parseProductIdentity({name:target.product_name?.trim()||target.main_name,brand:projected??registry,gtin}));
+    if(match.masterDecision!=="AUTO_MATCH"||match.variant.conflicts.length){conflict++;modelConflict++;continue}
+    if(!target.active||!eligible){inactiveCorroborated++;continue}
+    activeCorroborated++;
     if(!masters.has(suggestion.productId))masters.set(suggestion.productId,Boolean(await readMaster(current,suggestion.productId)));
     if(masters.get(suggestion.productId))currentMasterReview++;else modelReview++;
    }
   }
-  console.log(JSON.stringify({status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,masterWrites:0,published:0,variantEquivalenceVerified:0}));
+  console.log(JSON.stringify({status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
  }finally{await Promise.all([current.end(),net.end()])}
 }
 main().catch(()=>{console.error("MASTER_REVIEW_BLOCKED");process.exitCode=1});
