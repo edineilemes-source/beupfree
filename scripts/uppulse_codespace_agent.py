@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.4.9"
+VERSION="1.5.0"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -57,7 +57,7 @@ def parse(action,body):
   return {}
  try:d=json.loads(body)
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
- if action=="PREVIEW_NETSHOES":
+ if action in {"PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES"}:
   if not isinstance(d,dict) or set(d)!={"commit"} or not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("NETSHOES_PREVIEW_SHA")
   return d
  if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
@@ -406,7 +406,42 @@ def safe_price_batch(data,args):
   clean.append(item)
  total=sum(r["changed"] for r in clean)
  return {"mode":"AUDITED_CLONE_PRICE_BATCH","merchant":args["merchant"],"status":"COMPLETED" if all(r["state"]=="APPLIED" for r in clean) else "PARTIAL_OR_BLOCKED","backupVerified":True,"catalogWrites":total,"published":0,"results":clean}
+def safe_master_review(data):
+ fields=("netshoesWithSuggestions","pairs","missing","conflict","modelReview","currentMasterReview",
+  "referenceNotFound","referenceScopeMismatch","referenceAmbiguous","referenceWithoutProjection",
+  "referenceIneligible","referenceInactive","inactiveCorroborated","activeCorroborated",
+  "identifierConflict","brandConflict","modelConflict","masterWrites","published","variantEquivalenceVerified")
+ if not isinstance(data,dict) or data.get("status")!="MASTER_REVIEW_READY" or any(type(data.get(k)) is not int or not 0<=data[k]<=2000000 for k in fields):
+  raise RuntimeError("NETSHOES_MASTER_RESULT_INVALID")
+ if any(data[k]!=0 for k in ("masterWrites","published","variantEquivalenceVerified")) or data["pairs"]!=data["missing"]+data["conflict"]+data["inactiveCorroborated"]+data["activeCorroborated"] or data["activeCorroborated"]!=data["modelReview"]+data["currentMasterReview"]:
+  raise RuntimeError("NETSHOES_MASTER_RESULT_INVARIANT")
+ if data["missing"]!=data["referenceNotFound"]+data["referenceScopeMismatch"] or data["conflict"]<data["referenceAmbiguous"]+data["identifierConflict"]+data["brandConflict"]+data["modelConflict"]:
+  raise RuntimeError("NETSHOES_MASTER_RESULT_INVARIANT")
+ return {"status":"MASTER_REVIEW_READY",**{k:data[k] for k in fields}}
+def audit_netshoes_master(sha):
+ container,host,port,database,_,_,_,_=catalog_database()
+ if (container,host,port,database)!=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog"):
+  raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
+ path=snapshot(sha,MAIN_BRANCH)
+ try:
+  env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE")}
+  env.update({"AWIN_CURATOR_DATABASE_URL":db_url(),"UPPULSE_DISABLE_EXTERNAL_JOBS":"true","RESEARCH_PAID_ENABLED":"false"})
+  env.update(private_rakuten_env(path))
+  # Persist only verified aggregate evidence. No restart, no import, no DDL.
+  result=cmd(["node","--import","tsx","scripts/rakuten-master-review.ts"],cwd=path,timeout=300,env=env)
+  data=safe_master_review(json.loads(result))
+  report={"commit":sha,"review":data}
+  fd,tmp=tempfile.mkstemp(prefix=".netshoes-master-",dir=S)
+  try:
+   with os.fdopen(fd,"w") as out:
+    json.dump(report,out);out.flush();os.fsync(out.fileno())
+   os.replace(tmp,S/"netshoes-master-review.json")
+  finally:
+   if os.path.exists(tmp):os.unlink(tmp)
+  return "Netshoes Master read-only: "+json.dumps(report,ensure_ascii=False)
+ finally:shutil.rmtree(path,ignore_errors=True)
 def execute(action,args):
+ if action=="AUDITAR_MASTER_NETSHOES":return audit_netshoes_master(args["commit"])
  if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
   container,host,port,database,user,_,_,_=catalog_database()
   if (container,host,port,database,user)!=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog","postgres"):
@@ -660,7 +695,7 @@ def cycle(fast=False):
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES"}:continue
   # Only consumer preview 5015 (read-only) and read-only diagnostics
   # bypass the commercial lane. Curadoria 5013 remains serialized.
   body=issue_body(item)
