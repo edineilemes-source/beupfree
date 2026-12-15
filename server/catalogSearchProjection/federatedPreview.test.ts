@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FederatedPreviewRepository,compareFederated,combineFacets,PreviewQueryCache,privateNetshoesDestination} from "./federatedPreview";
+import {FederatedPreviewRepository,compareFederated,combineFacets,PreviewQueryCache,privateNetshoesDestination,privateNetshoesOffer} from "./federatedPreview";
 const row=(id:string,price:number,shop:string)=>({product_id:id,merchant_id:shop,merchant_name:shop,representative_offer_id:id,affiliate_url:"https://example.test/",__federated_sort:String(price)});
 function source(rows:ReturnType<typeof row>[]){
  return {
@@ -48,4 +48,14 @@ test("private direct test link never sends Rakuten redirect or exposes invalid d
  for(const dest of ["https://evil.example/p","http://netshoes.com.br/p","https://netshoes.com.br.evil.example/p","https://u:p@netshoes.com.br/p"])
   assert.equal(privateNetshoesDestination(link(dest)),null);
  assert.equal(privateNetshoesDestination("https://netshoes.com.br/p"),null);
+});
+
+test("tracking gate stays closed by default and rejects a different publisher",()=>{
+ const other="https://click.linksynergy.com/link?id=AbCdEf12345&offerid=123.456&type=15&murl="+encodeURIComponent("https://www.netshoes.com.br/p/teste");
+ const row={affiliate_url:other};
+ for(const flag of [false,true]){
+  const out=privateNetshoesOffer(row,flag);
+  assert.equal(out.affiliate_url,null);assert.equal(out.private_tracking_pending,true);
+  assert.equal(out.private_netshoes_preview,true);assert.equal(out.preview_test_url,"https://www.netshoes.com.br/p/teste");
+ }
 });
