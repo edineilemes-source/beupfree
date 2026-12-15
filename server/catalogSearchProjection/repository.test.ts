@@ -77,3 +77,18 @@ test("production list, count, facets, detail and click share fresh sports and ve
  }
  assert.equal(calls[3].params.at(-1),"p");assert.equal(calls[4].params.at(-1),"o");
 });
+
+test("federated recommended sort binds a timestamp parameter and preserves LIMIT/OFFSET",async()=>{
+ const calls:{sql:string;params:unknown[]}[]=[];
+ const repo=new PgCatalogSearchProjectionRepository({query:async(sql:string,params:unknown[])=>{calls.push({sql,params});return{rows:[]}}} as any,false,true);
+ const timestamp="2026-12-15T00:00:00.000Z";
+ await repo.listProducts({externalMerchantId:"43984",available:true,page:2,pageSize:21,sort:"recommended",sortReference:timestamp});
+ const q=calls[0];
+ assert.match(q.sql,/\$3::timestamptz-c\.source_updated_at/);
+ assert.match(q.sql,/LIMIT \$4 OFFSET \$5/);
+ assert.deepEqual(q.params,["43984",true,timestamp,21,21]);
+ assert.doesNotMatch(q.sql,/(?<!\$)\b3::timestamptz/);
+ await repo.listProducts({page:1,pageSize:21,sort:"price-asc",sortReference:timestamp});
+ assert.deepEqual(calls[1].params,[21,0]);
+ assert.doesNotMatch(calls[1].sql,/::timestamptz/);
+});
