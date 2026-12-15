@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FederatedPreviewRepository,compareFederated,combineFacets} from "./federatedPreview";
+import {FederatedPreviewRepository,compareFederated,combineFacets,PreviewQueryCache,privateNetshoesDestination} from "./federatedPreview";
 const row=(id:string,price:number,shop:string)=>({product_id:id,merchant_id:shop,merchant_name:shop,representative_offer_id:id,affiliate_url:"https://example.test/",__federated_sort:String(price)});
 function source(rows:ReturnType<typeof row>[]){
  return {
@@ -30,4 +30,22 @@ test("facets sum projection rows and preserve genuine zero lower bound",()=>{
 test("tie ordering stable and null last in both directions",()=>{
  assert.ok(compareFederated(row("a",10,"Other"),row("b",10,"Netshoes"),"price-desc")<0);
  assert.ok(compareFederated({...row("a",10,"Other"),__federated_sort:null},row("b",10,"Netshoes"),"price-desc")>0);
+});
+
+test("identical concurrent requests coalesce, rejected loads retry, cache bounded",async()=>{
+ let loads=0;const cache=new PreviewQueryCache<number>(30000,2);
+ const load=async()=>++loads;
+ assert.deepEqual(await Promise.all([cache.get("a",load),cache.get("a",load),cache.get("a",load)]),[1,1,1]);
+ assert.equal(loads,1);
+ await assert.rejects(cache.get("bad",async()=>{throw Error("transient")}),/transient/);
+ assert.equal(await cache.get("bad",load),2);
+ assert.equal(await cache.get("new",load),3);
+ assert.equal(await cache.get("a",load),4);
+});
+test("private direct test link never sends Rakuten redirect or exposes invalid destination",()=>{
+ const link=(dest:string)=>"https://click.linksynergy.com/link?id=AbCdEf12345&offerid=123.456&type=15&murl="+encodeURIComponent(dest);
+ assert.equal(privateNetshoesDestination(link("https://www.netshoes.com.br/p/teste")),"https://www.netshoes.com.br/p/teste");
+ for(const dest of ["https://evil.example/p","http://netshoes.com.br/p","https://netshoes.com.br.evil.example/p","https://u:p@netshoes.com.br/p"])
+  assert.equal(privateNetshoesDestination(link(dest)),null);
+ assert.equal(privateNetshoesDestination("https://netshoes.com.br/p"),null);
 });
