@@ -43,7 +43,16 @@ class BridgeContract(unittest.TestCase):
     bridge.parse(action,'{"shell":"exit 0"}')
  def test_explicit_fixed_branch_and_allowed_ports(self):
   self.assertEqual(bridge.BRANCH,"feat/uppulse-missao10-supercatalogo")
-  self.assertEqual(bridge.PORTS,{5011,5012,5013,5014,5015,5016})
+  self.assertEqual(bridge.PORTS,{5011,5012,5013,5014,5015,5016,5017})
+ def test_netshoes_preview_only_accepts_main_sha_no_other_arguments(self):
+  sha="a"*40
+  self.assertEqual(bridge.parse("PREVIEW_NETSHOES",json.dumps({"commit":sha})),{"commit":sha})
+  for bad in ({"commit":sha,"port":5017},{"commit":sha,"branch":"main"},{"commit":sha,"command":"id"},{"commit":"invalid"}):
+   with self.assertRaises(ValueError):bridge.parse("PREVIEW_NETSHOES",json.dumps(bad))
+  with self.assertRaises(ValueError):bridge.parse("PREVIEW",json.dumps({"commit":sha,"port":5017}))
+  with patch.object(bridge,"serve",return_value="preview") as serve:
+   self.assertEqual(bridge.execute("PREVIEW_NETSHOES",{"commit":sha}),"preview")
+   serve.assert_called_once_with(sha,5017,"basic",bridge.MAIN_BRANCH,rakuten=True)
  def test_preview_37_is_branch_pinned_sha_and_only_port_5015(self):
   sha="b"*40
   correct={"commit":sha,"branch":bridge.PREVIEW_37_BRANCH,"port":5015,"profile":"basic"}
