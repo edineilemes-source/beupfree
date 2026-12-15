@@ -10,6 +10,22 @@ spec=importlib.util.spec_from_file_location("uppulse_bridge",FILE)
 bridge=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
 class BridgeContract(unittest.TestCase):
+ def test_netshoes_master_audit_restricted_and_no_preview_restart(self):
+  sha="a"*40
+  self.assertEqual(bridge.parse("AUDITAR_MASTER_NETSHOES",json.dumps({"commit":sha})),{"commit":sha})
+  for body in ({"commit":sha,"port":5017},{"commit":sha,"sql":"SELECT 1"},{"commit":sha,"branch":"main"}):
+   with self.assertRaises(ValueError):bridge.parse("AUDITAR_MASTER_NETSHOES",json.dumps(body))
+  with patch.object(bridge,"audit_netshoes_master",return_value="audit") as audit,patch.object(bridge,"serve") as serve,patch.object(bridge,"stop") as stop:
+   self.assertEqual(bridge.execute("AUDITAR_MASTER_NETSHOES",{"commit":sha}),"audit")
+   audit.assert_called_once_with(sha);serve.assert_not_called();stop.assert_not_called()
+ def test_netshoes_master_report_guard(self):
+  fields=("netshoesWithSuggestions","pairs","missing","conflict","modelReview","currentMasterReview","referenceNotFound","referenceScopeMismatch","referenceAmbiguous","referenceWithoutProjection","referenceIneligible","referenceInactive","inactiveCorroborated","activeCorroborated","identifierConflict","brandConflict","modelConflict","masterWrites","published","variantEquivalenceVerified")
+  data={k:0 for k in fields}
+  data.update(status="MASTER_REVIEW_READY",pairs=3,missing=1,referenceNotFound=1,inactiveCorroborated=2,referenceInactive=2)
+  self.assertEqual(bridge.safe_master_review(data)["inactiveCorroborated"],2)
+  for patch_data in ({"masterWrites":1},{"published":1},{"pairs":4},{"activeCorroborated":2},{"referenceNotFound":0}):
+   with self.assertRaises(RuntimeError):bridge.safe_master_review({**data,**patch_data})
+
  def test_status_only_accepts_empty_body(self):
   self.assertEqual(bridge.parse("STATUS","{}"),{})
   with self.assertRaises(ValueError):bridge.parse("STATUS",'{"command":"rm -rf /"}')
