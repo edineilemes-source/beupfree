@@ -1,3 +1,4 @@
+import {checkNetshoesAccount} from "../integrations/rakuten/trackingAccount";
 import {inspectTracking} from "../integrations/rakuten/adapter";
 import type {CatalogSearchProjectionRepository,SearchProjectionFilters} from "./repository";
 type Row=Record<string,unknown>;
@@ -23,7 +24,10 @@ export function privateNetshoesDestination(value:unknown):string|null{
  // A merchant reference only, never an affiliate link or an open redirect.
  return url.href;
 }
-const pending=(row:Row):Row=>({...row,preview_test_url:privateNetshoesDestination(row.affiliate_url),affiliate_url:null,private_tracking_pending:true});
+export function privateNetshoesOffer(row:Row,accountVerified=false):Row{
+ const verified=accountVerified&&checkNetshoesAccount(row.affiliate_url).accountMatches;
+ return {...row,private_netshoes_preview:true,preview_test_url:verified?null:privateNetshoesDestination(row.affiliate_url),affiliate_url:verified?row.affiliate_url:null,private_tracking_pending:!verified};
+}
 const dimensions=["brands","audiences","genders","ageGroups","sizes","styles","activities","merchants","colors"] as const;
 export function combineFacets(a:Row,b:Row,hasA:boolean,hasB:boolean){
  const result:Row={};
@@ -68,7 +72,7 @@ export class FederatedPreviewRepository implements CatalogSearchProjectionReposi
  private totals=new PreviewQueryCache<number>();
  private facets=new PreviewQueryCache<Row>();
  private pages=new PreviewQueryCache<Row[]>(15000,48);
- constructor(private existing:CatalogSearchProjectionRepository,private netshoes:CatalogSearchProjectionRepository){}
+ constructor(private existing:CatalogSearchProjectionRepository,private netshoes:CatalogSearchProjectionRepository,private accountVerified=false){}
  private scope<T extends Filters>(f:T):T{return {...f,externalMerchantId:"43984",selectedBrandsOnly:true}}
  listProducts(f:SearchProjectionFilters){return this.pages.get(JSON.stringify([filterKey(f),f.page,f.pageSize,f.sort]),()=>this.loadProducts(f))}
  private async loadProducts(f:SearchProjectionFilters){
@@ -91,7 +95,7 @@ export class FederatedPreviewRepository implements CatalogSearchProjectionReposi
    if(!x&&!y)break;
    const i=!x?1:!y?0:compareFederated(x,y,f.sort)<=0?0:1;
    const row=streams[i].rows[streams[i].index++];
-   if(processed++>=offset)output.push(safe(i===1?pending(row):row));
+   if(processed++>=offset)output.push(safe(i===1?privateNetshoesOffer(row,this.accountVerified):row));
   }
   return output;
  }
@@ -105,7 +109,12 @@ export class FederatedPreviewRepository implements CatalogSearchProjectionReposi
  async getProduct(id:string){
   const [a,b]=await Promise.all([this.existing.getProduct(id),this.netshoes.getProduct(id)]);
   if(a.length&&b.length)throw Error("PRIVATE_PREVIEW_ID_COLLISION");
-  return a.length?a:b.filter(x=>x.merchant_name==="Netshoes").map(pending);
+  return a.length?a:b.filter(x=>x.merchant_name==="Netshoes").map(row=>privateNetshoesOffer(row,this.accountVerified));
  }
- async getOffer(id:string){return this.existing.getOffer(id)}
+ async getOffer(id:string){
+  const existing=await this.existing.getOffer(id);
+  if(existing||!this.accountVerified)return existing;
+  const row=await this.netshoes.getOffer(id);
+  return row?.merchant_name==="Netshoes"&&checkNetshoesAccount(row.affiliate_url).accountMatches?privateNetshoesOffer(row,true):null;
+ }
 }
