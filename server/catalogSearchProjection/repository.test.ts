@@ -105,3 +105,23 @@ test("federated facets share identical scopes without collapsing selected dimens
  assert.match(calls[1].sql,/facet_brands AS MATERIALIZED/);
  assert.match(calls[1].sql,/facet_sizes AS MATERIALIZED/);
 });
+
+import {inferNetshoesSkuSize} from "../integrations/rakuten/skuSize";
+test("Netshoes SKU pattern covers confirmed sample, not color or unknown format",()=>{
+ for(const size of [39,40,41,42,43,44]){
+  const result=inferNetshoesSkuSize("SG4-01QW-006-"+size);
+  assert.equal(result?.size,size);assert.equal(result?.group,"SG4-01QW-006");assert.equal(result?.system,"BR");
+ }
+ for(const sku of ["SG4-01QW-006","SG4-01QW-006-55","SG4-01QW-006-15","ANY-40","SG4-01QW-006-40-extra",null])assert.equal(inferNetshoesSkuSize(sku),null);
+});
+test("only private Netshoes repo uses SKU size consistently across list/count/facets",async()=>{
+ const calls:{sql:string;params:unknown[]}[]=[];
+ const db={query:async(sql:string,params:unknown[])=>{calls.push({sql,params});return {rows:[{facets:{},total:1}]}}} as any;
+ assert.throws(()=>new PgCatalogSearchProjectionRepository(db,true,true,true),/NETSHOES_SIZE_SCOPE/);
+ const repo=new PgCatalogSearchProjectionRepository(db,false,true,true);
+ const f={externalMerchantId:"43984",sizes:[40]};
+ await repo.listProducts({...f,page:1,pageSize:21,sort:"price-asc"});await repo.countProducts(f);await repo.getFacets(f);
+ for(const call of calls){assert.match(call.sql,/v.merchant_product_id/);assert.match(call.sql,/v.id=o.variant_id/);assert.ok(call.params.some(p=>Array.isArray(p)&&p.includes(40)));assert.equal(Math.max(...[...call.sql.matchAll(/\$(\d+)/g)].map(x=>Number(x[1]))),call.params.length);}
+ await new PgCatalogSearchProjectionRepository(db,false,true).countProducts(f);
+ assert.doesNotMatch(calls[3].sql,/v.merchant_product_id/);
+});
