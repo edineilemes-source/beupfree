@@ -479,14 +479,16 @@ def measure_netshoes_preview(sha):
    data=json.loads(res.read(2*1024*1024))
    if res.status!=200 or not data.get("products") or data.get("catalogSource")!="operational":raise RuntimeError("NETSHOES_MEASURE_RESPONSE")
    if "merchant=Netshoes" in query and data.get("total")!=74284:raise RuntimeError("NETSHOES_MEASURE_COUNT")
-  return round((time.monotonic()-start)*1000)
+   timing=res.headers.get("Server-Timing","")
+  metrics={k:int(v) for k,v in re.findall(r"(list|count|facets);dur=([0-9]{1,8})",timing)}
+  return {"ms":round((time.monotonic()-start)*1000),**metrics}
  queries=["limit=21","limit=21&merchant=Netshoes","limit=21&merchant=Netshoes&sort=price-asc"]
  results=[]
  for q in queries:
   first=request(q)
   second=request(q)
   with ThreadPoolExecutor(max_workers=4) as pool:batch=list(pool.map(request,[q]*4))
-  results.append({"firstMs":first,"repeatMs":second,"parallel4Ms":batch})
+  results.append({"first":first,"repeat":second,"parallel4":batch})
  return "Netshoes API latency (loopback, no external links): "+json.dumps({"commit":sha,"queries":results,"concurrency":4,"requests":18,"dbWrites":0})
 def execute(action,args):
  if action=="AUDITAR_NUMERACAO_NETSHOES":return audit_netshoes_size(args["commit"])
