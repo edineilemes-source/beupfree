@@ -79,7 +79,7 @@ export class PgCatalogSearchProjectionRepository implements CatalogSearchProject
    const identity=JSON.stringify([q.sql,q.params]), prior=this.federatedOrder?shared.get(identity):undefined;
    if(prior)return `facet_${dimension} AS (SELECT * FROM ${prior})`;
    const offset=params.length;params.push(...q.params);
-   const sql=q.sql.replace(/\$(\d+)/g,(_,n)=>`${Number(n)+offset}`);
+   const sql=q.sql.replace(/\$(\d+)/g,(_,n)=>"$"+(Number(n)+offset));
    if(this.federatedOrder)shared.set(identity,`facet_${dimension}`);
    const columns=this.federatedOrder?"c.brand_raw,c.audience_normalized,c.gender_normalized,c.age_group_normalized,c.normalized_sizes,c.style,c.activities,c.color_family_ids,c.color_taxonomy_version,c.discount_percent,c.current_price":"c.*";
    return `facet_${dimension} AS ${this.federatedOrder?"MATERIALIZED ":""}(SELECT ${columns},m.name merchant_name FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id WHERE ${sql})`;
