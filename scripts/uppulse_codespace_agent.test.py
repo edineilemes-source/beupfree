@@ -10,6 +10,14 @@ spec=importlib.util.spec_from_file_location("uppulse_bridge",FILE)
 bridge=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
 class BridgeContract(unittest.TestCase):
+ def test_size_and_measurement_fixed_actions(self):
+  sha="a"*40
+  for action,method in (("AUDITAR_NUMERACAO_NETSHOES","audit_netshoes_size"),("MEDIR_VITRINE_NETSHOES","measure_netshoes_preview")):
+   self.assertEqual(bridge.parse(action,json.dumps({"commit":sha})),{"commit":sha})
+   with self.assertRaises(ValueError):bridge.parse(action,json.dumps({"commit":sha,"url":"https://example.test"}))
+   with patch.object(bridge,method,return_value="ok") as run:
+    self.assertEqual(bridge.execute(action,{"commit":sha}),"ok");run.assert_called_once_with(sha)
+
  def test_netshoes_master_audit_restricted_and_no_preview_restart(self):
   sha="a"*40
   self.assertEqual(bridge.parse("AUDITAR_MASTER_NETSHOES",json.dumps({"commit":sha})),{"commit":sha})
