@@ -30,6 +30,7 @@ interface ProductCardProps {
   category: string;
   affiliateUrl: string;
   referenceUrl?: string;
+  previewTestUrl?: string;
   marketplaceName?: string;
   sellerName?: string;
   freeShipping?: boolean;
@@ -52,6 +53,7 @@ export default function ProductCard({
   category,
   affiliateUrl,
   referenceUrl,
+  previewTestUrl,
   marketplaceName,
   sellerName,
   freeShipping,
@@ -83,7 +85,7 @@ export default function ProductCard({
     demonstrative,
   });
   const safePrice = favoriteProduct.price;
-  const purchaseUrl = commercialOfferLink(affiliateUrl);
+  const purchaseUrl = commercialOfferLink(affiliateUrl) || commercialOfferLink(previewTestUrl);
   const safeOldPrice = favoriteProduct.oldPrice;
   const computedDiscount = favoriteProduct.discount;
   const badges = getProductBadges({
@@ -227,7 +229,7 @@ export default function ProductCard({
           ) : (
             <>
               <ExternalLink className="h-4 w-4" />
-              {demonstrative ? "Ver referência" : purchaseUrl ? "Ver oferta" : "Link indisponível"}
+              {demonstrative ? "Ver referência" : purchaseUrl ? (previewTestUrl ? "Testar produto na loja (sem comissão)" : "Ver oferta") : "Link indisponível"}
             </>
           )}
         </Button>
