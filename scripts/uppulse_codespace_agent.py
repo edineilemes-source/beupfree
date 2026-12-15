@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """UpPulse Codespaces bridge: allowlisted GitHub Issues, no remote shell."""
-import fcntl,json,os,pathlib,re,shutil,signal,subprocess,tempfile,time,threading
+import fcntl,json,os,pathlib,re,shutil,signal,subprocess,tempfile,time,threading,hashlib,runpy,secrets
 from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.4.8"
+VERSION="1.4.9"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -19,7 +19,7 @@ VISUAL_BRANCH="feat/uppulse-visual-moderno-20261210"
 PRODUCTION_LIKE_BRANCHES={MAIN_BRANCH,VISUAL_BRANCH}
 REPO="edineilemes-source/beupfree"
 BRANCH="feat/uppulse-missao10-supercatalogo"
-PORTS={5011,5012,5013,5014,5015,5016}
+PORTS={5011,5012,5013,5014,5015,5016,5017}
 TESTS=["server/productIntelligence/customerKnowledge.test.ts","server/productIntelligence/technicalPresentation.test.ts","server/productIntelligence/technicalNormalization.test.ts","server/productIntelligence/reportReconciliation.test.ts"]
 PROFILES={"basic","unit","build","ui"}
 # Only named profiles; never accept an executable command from an issue.
@@ -57,6 +57,9 @@ def parse(action,body):
   return {}
  try:d=json.loads(body)
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
+ if action=="PREVIEW_NETSHOES":
+  if not isinstance(d,dict) or set(d)!={"commit"} or not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("NETSHOES_PREVIEW_SHA")
+  return d
  if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
   if not isinstance(d,dict) or set(d)!={"commit","merchant","feeds","confirm"} or d["confirm"]!="APPLY_AUDITED_CLONE":raise ValueError("PRICE_EXPLICIT_CLONE_APPROVAL_REQUIRED")
   if not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]) or not isinstance(d["merchant"],str) or not re.fullmatch(r"\d{2,12}",d["merchant"]):raise ValueError("PRICE_SCOPE_INVALID")
@@ -195,10 +198,28 @@ def catalog_database():
 def db_url():
  container,address,port,database,username,password,_,_=catalog_database()
  return "postgresql://"+quote(username,safe="")+":"+quote(password,safe="")+"@"+address+":"+port+"/"+database
-def serve(sha,port,profile="basic",branch=BRANCH):
+def private_rakuten_env(path):
+ # Only the already-imported, owner-marked private catalog. No DDL or data copy.
+ m=runpy.run_path(str(path/"scripts/provision-rakuten-preproduction.py"))
+ batch="61745901627db860c767fab89e2bac6bc0d91f036ecad3d38109fe7e1802a4d2"
+ digest="30dc8d54d6a4669254d723d36800f8dd2d69105e0efd5eeb4e48e941923ed92b"
+ m["preflight_existing"](batch,digest,74284)
+ state=m["owner_state"]()
+ database="uppulse_rakuten_catalog_preview"
+ marker=cmd(["docker","exec","beupfree-preproduction-pg17","psql","-X","-qAt","-U","postgres","-d","postgres","-c","SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='uppulse_rakuten_catalog_preview'"],timeout=20)
+ if marker!="uppulse-private-rakuten-preview:"+state["owner"]:raise RuntimeError("NETSHOES_PREVIEW_OWNER")
+ password=hashlib.sha256((state["writer"]+":rakuten-preview-v1").encode()).hexdigest()
+ url="postgresql://uppulse_rakuten_preview_writer:"+password+"@127.0.0.1:5437/"+database
+ query="SELECT count(*) FROM public.rakuten_preview_journal WHERE batch_id='"+batch+"' AND offers_hash='"+digest+"' AND report->>'status'='PRIVATE_CATALOG_IMPORTED' AND report->>'offers'='74284' AND report->>'published'='0'"
+ result=cmd(["docker","exec","beupfree-preproduction-pg17","psql","-X","-qAt","-U","postgres","-d",database,"-c",query],timeout=20)
+ if result!="1":raise RuntimeError("NETSHOES_PREVIEW_JOURNAL")
+ return {"UPPULSE_RAKUTEN_PRIVATE_PREVIEW":"true","UPPULSE_RAKUTEN_PREVIEW_DATABASE_URL":url,"PGOPTIONS":"-c default_transaction_read_only=on"}
+def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
+ if rakuten and (branch!=MAIN_BRANCH or port!=5017):raise RuntimeError("NETSHOES_PREVIEW_SCOPE")
+ if port==5017 and not rakuten:raise RuntimeError("NETSHOES_PREVIEW_REQUIRED")
  if port==5016 and branch!=MAIN_BRANCH:raise RuntimeError("MAIN_PREVIEW_BRANCH_REQUIRED")
  if branch in {PREVIEW_37_BRANCH,HOMOLOG_BRANCH,MAIN_BRANCH,VISUAL_BRANCH}:
-  if port!=(5016 if branch==MAIN_BRANCH else 5015):raise RuntimeError("PREVIEW_37_PORT_NOT_ALLOWED")
+  if port!=(5017 if rakuten else 5016 if branch==MAIN_BRANCH else 5015):raise RuntimeError("PREVIEW_37_PORT_NOT_ALLOWED")
   container,_,dbport,database,_,_,_,_=catalog_database()
   if container!="beupfree-catalog-pg17-audit" or dbport!="5436" or database!="uppulse_catalog":
    raise RuntimeError("PREVIEW_VERIFIED_CLONE_REQUIRED")
@@ -238,6 +259,12 @@ def serve(sha,port,profile="basic",branch=BRANCH):
   env["VITE_ORGANIZER_PREVIEW"]="false"
   env["UPPULSE_PRODUCTION_RELEASE"]="false"
   env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
+  if rakuten:
+   env.update(private_rakuten_env(path))
+   env["SESSION_SECRET"]=secrets.token_hex(32)
+   master=cmd(["node","--import","tsx","scripts/rakuten-master-review.ts"],cwd=path,timeout=300,env=env)
+   master_report=json.loads(master)
+   if master_report.get("status")!="MASTER_REVIEW_READY" or master_report.get("masterWrites")!=0 or master_report.get("published")!=0:raise RuntimeError("NETSHOES_MASTER_REVIEW_FAILED")
   cmd(["npm","run","build"],cwd=path,timeout=600,env=env)
  env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
  with (S/("preview-"+str(port)+".log")).open("a") as log:
@@ -263,6 +290,10 @@ def serve(sha,port,profile="basic",branch=BRANCH):
   result=json.loads(cmd(["curl","-fsS","--max-time","20","http://127.0.0.1:"+str(port)+"/api/products?limit=1"],timeout=25))
   facets=result.get("facets",{})
   if result.get("catalogSource")!="operational" or result.get("demonstrative") is not False or result.get("selectedBrandPolicy") is not True or not result.get("products") or len(facets.get("brands",[]))!=37 or len(facets.get("modalidades",[]))!=21:raise RuntimeError("MAIN_PREVIEW_CATALOG_NOT_VERIFIED")
+ if rakuten:
+  data=json.loads(cmd(["curl","-fsS","--max-time","45","http://127.0.0.1:5017/api/products?limit=1&merchant=Netshoes"],timeout=50))
+  if data.get("total")!=74284 or not data.get("products") or data["products"][0].get("bestOffer",{}).get("affiliateUrl") is not None:raise RuntimeError("NETSHOES_PREVIEW_DATA_FAILED")
+  return "Private combined preview HTTP "+status+"; Netshoes rows="+str(data["total"])+"; Master review="+json.dumps(master_report)+"; PORTS -> 5017 -> Open in Browser (private)"
  return "Preview OK HTTP "+status+"; profile "+profile+" passed. Codespaces PORTS -> "+str(port)+" -> Open in Browser"
 def stop(port):
  d=own(port)
@@ -614,6 +645,8 @@ def execute(action,args):
   path=snapshot(args["commit"],args.get("branch",BRANCH))
   try:return validate(path,args.get("profile","basic"))+"; snapshot "+args["commit"][:12]
   finally:shutil.rmtree(path,ignore_errors=True)
+ if action=="PREVIEW_NETSHOES":
+  return serve(args["commit"],5017,"basic",MAIN_BRANCH,rakuten=True)
  if action=="PREVIEW":
   return serve(args["commit"],args["port"],args.get("profile","basic"),args.get("branch",BRANCH))
  if action=="PARAR PREVIEW":return stop(args["port"])
@@ -626,14 +659,14 @@ def cycle(fast=False):
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES"}:continue
   # Only consumer preview 5015 (read-only) and read-only diagnostics
   # bypass the commercial lane. Curadoria 5013 remains serialized.
   body=issue_body(item)
   try:
    payload=json.loads(body or "{}")
   except (TypeError,ValueError):payload={}
-  is_fast=action in FAST_ACTIONS and (action not in {"PREVIEW","PARAR PREVIEW"} or isinstance(payload,dict) and payload.get("port") in {5015,5016} and (action=="PARAR PREVIEW" or payload.get("branch") in {HOMOLOG_BRANCH,PREVIEW_37_BRANCH,MAIN_BRANCH,VISUAL_BRANCH}))
+  is_fast=action in FAST_ACTIONS and (action not in {"PREVIEW","PARAR PREVIEW"} or isinstance(payload,dict) and payload.get("port") in {5015,5016,5017} and (action=="PARAR PREVIEW" or payload.get("branch") in {HOMOLOG_BRANCH,PREVIEW_37_BRANCH,MAIN_BRANCH,VISUAL_BRANCH}))
   if is_fast!=fast or not mark(n):continue
   try:
    args=parse(action,body)
