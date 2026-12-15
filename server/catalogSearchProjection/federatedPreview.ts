@@ -1,3 +1,4 @@
+import {inspectTracking} from "../integrations/rakuten/adapter";
 import type {CatalogSearchProjectionRepository,SearchProjectionFilters} from "./repository";
 type Row=Record<string,unknown>;
 type Filters=Omit<SearchProjectionFilters,"page"|"pageSize"|"sort">;
@@ -16,7 +17,13 @@ const safe=(row:Row):Row=>{
  const {__federated_sort,...data}=row;
  return data;
 };
-const pending=(row:Row):Row=>({...row,affiliate_url:null,private_tracking_pending:true});
+export function privateNetshoesDestination(value:unknown):string|null{
+ if(typeof value!=="string"||!inspectTracking(value,"43984").structureValid)return null;
+ const url=new URL(new URL(value).searchParams.get("murl")!);
+ // A merchant reference only, never an affiliate link or an open redirect.
+ return url.href;
+}
+const pending=(row:Row):Row=>({...row,preview_test_url:privateNetshoesDestination(row.affiliate_url),affiliate_url:null,private_tracking_pending:true});
 const dimensions=["brands","audiences","genders","ageGroups","sizes","styles","activities","merchants","colors"] as const;
 export function combineFacets(a:Row,b:Row,hasA:boolean,hasB:boolean){
  const result:Row={};
@@ -34,11 +41,37 @@ export function combineFacets(a:Row,b:Row,hasA:boolean,hasB:boolean){
  result.priceMax=Math.max(Number(a.priceMax??0),Number(b.priceMax??0));
  return result;
 }
+/** Short bounded cache for read-only preview; failures never cached, identical
+ requests coalesce, keys do not contain account or session data. */
+export class PreviewQueryCache<T>{
+ private readonly entries=new Map<string,{expires:number;value:Promise<T>;pending:boolean}>();
+ constructor(private ttl=30000,private max=64){}
+ get(key:string,load:()=>Promise<T>):Promise<T>{
+  const now=Date.now(),found=this.entries.get(key);
+  if(found&&(found.pending||found.expires>now))return found.value;
+  if(found)this.entries.delete(key);
+  for(const [k,v] of this.entries)if(!v.pending&&v.expires<=now)this.entries.delete(k);
+  while(this.entries.size>=this.max){
+   const idle=[...this.entries].find(([,v])=>!v.pending);
+   if(!idle)return Promise.reject(Error("PRIVATE_PREVIEW_BUSY"));
+   this.entries.delete(idle[0]);
+  }
+  const entry={expires:now+this.ttl,value:Promise.resolve().then(load),pending:true};
+  this.entries.set(key,entry);
+  entry.value.then(()=>{entry.pending=false;entry.expires=Date.now()+this.ttl},()=>{if(this.entries.get(key)===entry)this.entries.delete(key)});
+  return entry.value;
+ }
+}
+const filterKey=(f:Filters)=>JSON.stringify(Object.entries(f).filter(([,v])=>v!==undefined).sort(([a],[b])=>textOrder(a,b)).map(([k,v])=>[k,Array.isArray(v)?[...v].sort():v]));
 /** Private homologation only. Projection counts are per product/merchant, not Master groups. */
 export class FederatedPreviewRepository implements CatalogSearchProjectionRepository {
+ private totals=new PreviewQueryCache<number>();
+ private facets=new PreviewQueryCache<Row>();
+ private pages=new PreviewQueryCache<Row[]>(15000,48);
  constructor(private existing:CatalogSearchProjectionRepository,private netshoes:CatalogSearchProjectionRepository){}
  private scope<T extends Filters>(f:T):T{return {...f,externalMerchantId:"43984",selectedBrandsOnly:true}}
- async listProducts(f:SearchProjectionFilters){
+ listProducts(f:SearchProjectionFilters){return this.pages.get(JSON.stringify([filterKey(f),f.page,f.pageSize,f.sort]),()=>this.loadProducts(f))}
+ private async loadProducts(f:SearchProjectionFilters){
   const offset=(f.page-1)*f.pageSize,end=offset+f.pageSize;
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(end)||f.pageSize<1||f.pageSize>100)throw Error("PRIVATE_PREVIEW_PAGE");
   const chunk=Math.min(500,end),sortReference=new Date().toISOString();
@@ -62,8 +95,9 @@ export class FederatedPreviewRepository implements CatalogSearchProjectionReposi
   }
   return output;
  }
- async countProducts(f:Filters){const [a,b]=await Promise.all([this.existing.countProducts(f),this.netshoes.countProducts(this.scope(f))]);return a+b}
- async getFacets(f:Filters){
+ countProducts(f:Filters){return this.totals.get(filterKey(f),async()=>{const [a,b]=await Promise.all([this.existing.countProducts(f),this.netshoes.countProducts(this.scope(f))]);return a+b})}
+ getFacets(f:Filters){return this.facets.get(filterKey(f),()=>this.loadFacets(f))}
+ private async loadFacets(f:Filters){
   const {priceMin,priceMax,...priceScope}=f;
   const [a,b,ca,cb]=await Promise.all([this.existing.getFacets(f),this.netshoes.getFacets(this.scope(f)),this.existing.countProducts(priceScope),this.netshoes.countProducts(this.scope(priceScope))]);
   return combineFacets(a,b,ca>0,cb>0);
