@@ -5,7 +5,7 @@ import {evaluateCommercialPrice} from "../integrations/awin/operationalCatalog";
 /** An offer, never a product-level union of sizes/colors. Keys originate from
  * the merchant namespace, not a display title or a database-local UUID. */
 export type ModelOffer = V3Input & {
- provider:string; merchantKey:string; productKey:string; variantKey:string; offerKey:string;
+ provider:string; merchantKey:string; productKey:string; variantKey:string; offerKey:string; offerId?:string; productId?:string;
  gender:Gender|null; ageGroup:AgeGroup|null;
  size:number|null; color:string|null;
  priceCents:number; previousCents:number|null; advertisedDiscount:number|null;
@@ -34,7 +34,7 @@ function modelIdentity(o:ModelOffer){
  return fallback;
 }
 function valid(o:ModelOffer){
- if(!o.available||!money(o.priceCents)||o.currency!=="BRL"||![o.provider,o.merchantKey,o.productKey,o.variantKey,o.offerKey,o.merchant].every(x=>typeof x==="string"&&x.trim()))return null;
+ if(!o.available||!money(o.priceCents)||o.previousCents!==null&&!money(o.previousCents)||o.currency!=="BRL"||![o.provider,o.merchantKey,o.productKey,o.variantKey,o.offerKey,o.merchant].every(x=>typeof x==="string"&&x.trim()))return null;
  const price=evaluateCommercialPrice({currentPrice:o.priceCents/100,previousPrice:o.previousCents===null?null:o.previousCents/100,discountPercent:o.advertisedDiscount,currency:o.currency});
  if(price.status==="REVIEW_REQUIRED")return null;
  return {...o,confirmedDiscount:price.status==="PROMOTION_CONFIRMED"?price.discountPercent:null};
