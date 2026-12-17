@@ -1,3 +1,4 @@
+import {readVariantEvidence} from "./catalog-variant-evidence";
 import pg from "pg";
 import {canonicalGtin} from "../server/integrations/rakuten/reconcile";
 import {parseProductIdentity} from "../shared/product-identity/parser";
@@ -63,7 +64,8 @@ async function main(){
     if(masters.get(suggestion.productId))currentMasterReview++;else modelReview++;
    }
   }
-  console.log(JSON.stringify({status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
+  const variantEvidence=await readVariantEvidence(current,net);
+  console.log(JSON.stringify({variantEvidence,status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
  }finally{await Promise.all([current.end(),net.end()])}
 }
 main().catch(()=>{console.error("MASTER_REVIEW_BLOCKED");process.exitCode=1});
