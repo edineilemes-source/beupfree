@@ -39,7 +39,7 @@ function parseRow(r:any,observedAt:string){
   advertisedDiscount:price.status==="PROMOTION_CONFIRMED"?price.discountPercent:null,available:r.in_stock===true&&r.is_for_sale!==false,
   size,color:color.raw};
  const observation=normalizeObservation({...base,observedAt,sourceUpdatedAt});
- const offer:ModelOffer={...base,productKey:r.product_id,name:r.product_name,brand:r.brand_raw,merchant:r.merchant,
+ const offer:ModelOffer={...base,productKey:r.product_id,productId:r.product_id,offerId:r.offer_id,name:r.product_name,brand:r.brand_raw,merchant:r.merchant,
   gender:r.gender_normalized as Gender|null,ageGroup:r.age_group_normalized as AgeGroup|null,
   universe:r.universe,style:r.style,activities:r.activities??[],sizes:size===null?[]:[String(size)],colors:color.normalized??[]};
  return {offer,observation};
