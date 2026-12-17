@@ -47,6 +47,6 @@ test("PostgreSQL 17 disposable model index: real aggregation, facet counts, hist
   assert.ok(facets.activities.every((r:any)=>r.count<=2));
   const options=await repo.getModelOptions(cards[0].model_id,{},1,50);assert.equal(options.total,3);assert.equal(options.rows[0].current_price,"199.90");
   const sorted=await repo.listProducts({page:1,pageSize:1,sort:"price-asc"});assert.equal(sorted[0].current_price,"159.90");
-  assert.rejects(db.query("UPDATE uppulse_price_history.observations SET price_cents=1"),/PRICE_HISTORY_IMMUTABLE/);
+  await assert.rejects(db.query("UPDATE uppulse_price_history.observations SET price_cents=1"),/PRICE_HISTORY_IMMUTABLE/);
  }finally{await db.end()}
 });
