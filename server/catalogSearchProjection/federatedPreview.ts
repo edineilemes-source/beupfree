@@ -111,6 +111,10 @@ export class FederatedPreviewRepository implements CatalogSearchProjectionReposi
   if(a.length&&b.length)throw Error("PRIVATE_PREVIEW_ID_COLLISION");
   return a.length?a:b.filter(x=>x.merchant_name==="Netshoes").map(row=>privateNetshoesOffer(row,this.accountVerified));
  }
+ async getVariantOptions(id:string){
+  const rows=await this.netshoes.getVariantOptions?.(id)??[];
+  return rows.filter(row=>row.merchant_name==="Netshoes").map(row=>privateNetshoesOffer(row,this.accountVerified));
+ }
  async getOffer(id:string){
   const existing=await this.existing.getOffer(id);
   if(existing||!this.accountVerified)return existing;
