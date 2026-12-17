@@ -28,7 +28,9 @@ function parseRow(r:any,observedAt:string){
  if(r.in_stock!==true&&r.in_stock!==false)return null;
  const current=money(r.current_price),previous=r.original_price==null?null:money(r.original_price);
  const stated=r.savings_percent==null?null:Number(r.savings_percent);
- const price=evaluateCommercialPrice({currentPrice:current/100,previousPrice:previous===null?null:previous/100,discountPercent:stated,currency:r.currency});
+ let price=evaluateCommercialPrice({currentPrice:current/100,previousPrice:previous===null?null:previous/100,discountPercent:stated,currency:r.currency});
+ const rejectedReference=price.status==="REVIEW_REQUIRED";
+ if(rejectedReference)price=evaluateCommercialPrice({currentPrice:current/100,currency:r.currency});
  if(price.status==="REVIEW_REQUIRED")return null;
  const rawSize=normalizeCatalogSize(r.size,r.audience_normalized==="INFANTIL"?"INFANTIL":"UNKNOWN");
  let size=rawSize.status==="NORMALIZED_SAFE"?rawSize.normalized:null;
@@ -43,17 +45,17 @@ function parseRow(r:any,observedAt:string){
  const offer:ModelOffer={...base,sourceImage:r.variant_image??r.primary_image_url??null,affiliateUrl:r.affiliate_url??null,sourceUpdatedAt,sizeOrigin:size!==null&&rawSize.normalized===null?"NETSHOES_SKU_INFERRED":null,audience:r.audience_normalized??null,colorFamilyIds:color.taxonomy.projectionEligible?color.taxonomy.colorFamilyIds:[],sku:r.sku??null,gtin:r.gtin??null,productKey:r.product_id,productId:r.product_id,offerId:r.offer_id,name:r.product_name,brand:r.brand_raw,merchant:r.merchant,
   gender:r.gender_normalized as Gender|null,ageGroup:r.age_group_normalized as AgeGroup|null,
   universe:r.universe,style:r.style,activities:r.activities??[],sizes:size===null?[]:[String(size)],colors:color.normalized??[]};
- return {offer,observation};
+ return {offer,observation,rejectedReference};
 }
 /** Read-only capability. All merchants in the input catalog are included when
  * pattern is null. Historical capture is a separate explicitly authorized write. */
 export async function readVariantPrices(db:Queryable,observedAt:string,pattern:string|null=null){
  const result=await db.query(VARIANT_PRICE_SOURCE_SQL,[DEMOGRAPHIC_TAXONOMY_VERSION,pattern]);
  const offers:ModelOffer[]=[],observations:ValidObservation[]=[];
- let rejected=0;
+ let rejected=0,rejectedReferences=0;
  for(const row of result.rows){
-  try{const parsed=parseRow(row,observedAt);if(!parsed){rejected++;continue}offers.push(parsed.offer);observations.push(parsed.observation)}
+  try{const parsed=parseRow(row,observedAt);if(!parsed){rejected++;continue}offers.push(parsed.offer);observations.push(parsed.observation);if(parsed.rejectedReference)rejectedReferences++}
   catch{rejected++}
  }
- return {offers,observations,sourceRows:result.rows.length,rejected};
+ return {offers,observations,sourceRows:result.rows.length,rejected,rejectedReferences};
 }
