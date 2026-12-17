@@ -19,6 +19,14 @@ export interface CatalogBestOffer {
   demonstrative?: boolean;
 }
 
+export interface CatalogModelOption {
+ sourceProductId:string;merchant:string;size:number|null;color:string|null;sizeOrigin?:string|null;
+ offer:CatalogBestOffer;
+}
+export interface CatalogModelComparison {
+ id:string;evidence:"SOURCE_ONLY"|"REVIEWED_MODEL"|"CURRENT_MASTER";sourceProductId:string;offerCount:number;
+ stores:CatalogModelOption[];bestPromotion:CatalogModelOption|null;
+}
 export interface CatalogProduct {
   id: string;
   mainName: string;
@@ -46,6 +54,7 @@ export interface CatalogProduct {
   catalogSource?: "demo" | "operational";
   demonstrative?: boolean;
   bestOffer: CatalogBestOffer | null;
+  modelComparison?:CatalogModelComparison;
 }
 
 export type MultiFilterKey =
