@@ -1,0 +1,52 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import pg from "pg";
+import {buildModelIndex,persistModelIndex} from "./indexBuilder";
+import {PgModelIndexRepository} from "./indexRepository";
+import {buildPriceBatch,appendPriceBatch} from "../priceHistory/ledger";
+import type {ModelOffer} from "./modelCards";
+test("PostgreSQL 17 disposable model index: real aggregation, facet counts, history and replay",async()=>{
+ const url=new URL(process.env.MODEL_INDEX_FIXTURE_URL??"");
+ assert.equal(url.hostname,"127.0.0.1");assert.equal(url.pathname,"/uppulse_model_fixture");assert.equal(url.username,"postgres");
+ const db=new pg.Pool({connectionString:url.href,max:3});
+ const old="2026-12-16T12:00:00.000Z",now="2026-12-17T12:00:00.000Z";
+ const base:ModelOffer={provider:"rakuten",merchantKey:"43984",merchant:"Netshoes",productKey:"n1",productId:"n1",offerId:"no1",variantKey:"v1",offerKey:"o1",name:"Tênis Nike Revolution 8 Feminino Preto",brand:"Nike",gender:"FEMININO",ageGroup:"ADULTO",universe:"SNEAKER_CONFIRMED",style:"PERFORMANCE",activities:["RUNNING","WALKING"],colors:["Preto"],colorFamilyIds:["preto"],sizes:["37"],size:37,color:"Preto",priceCents:24990,previousCents:null,advertisedDiscount:null,currency:"BRL",available:true,sourceUpdatedAt:now};
+ const dafiti:ModelOffer={...base,provider:"awin",merchantKey:"17697",merchant:"Dafiti",productKey:"d1",productId:"d1",offerId:"d1",variantKey:"dv1",offerKey:"do1",priceCents:29990,previousCents:59980,advertisedDiscount:50};
+ const size38:ModelOffer={...base,productKey:"n2",productId:"n2",offerId:"no2",variantKey:"v2",offerKey:"o2",size:38,sizes:["38"],priceCents:19990};
+ const other:ModelOffer={...dafiti,productKey:"d2",productId:"d2",offerId:"d2",variantKey:"dv2",offerKey:"do2",name:"Tênis Nike Revolution 7 Feminino",priceCents:15990,previousCents:null,advertisedDiscount:null};
+ const observation=(o:ModelOffer,observedAt:string,priceCents=o.priceCents)=>({provider:o.provider,merchantKey:o.merchantKey,variantKey:o.variantKey,offerKey:o.offerKey,priceCents,previousCents:observedAt===old?null:o.previousCents,advertisedDiscount:observedAt===old?null:o.advertisedDiscount,currency:"BRL",available:true,observedAt,sourceUpdatedAt:observedAt,size:o.size,color:o.color});
+ try{
+  const info=(await db.query("SELECT current_database() db,current_setting('server_version_num')::int/10000 v")).rows[0];assert.deepEqual(info,{db:"uppulse_model_fixture",v:17});
+  await db.query(readFileSync("scripts/sql/uppulse-price-history.sql","utf8"));
+  await db.query(readFileSync("scripts/sql/uppulse-model-index.sql","utf8"));
+  const client=await db.connect();let snap;
+  try{
+   await client.query("BEGIN");
+   const prior=buildPriceBatch({manifestSha:"a".repeat(64),observedAt:old,rows:[observation(base,old,34990)]});
+   const current=buildPriceBatch({manifestSha:"b".repeat(64),observedAt:now,rows:[base,dafiti,size38,other].map(o=>observation(o,now))});
+   assert.deepEqual(await appendPriceBatch(client,prior),{inserted:1,replay:false});
+   assert.deepEqual(await appendPriceBatch(client,current),{inserted:4,replay:false});
+   assert.deepEqual(await appendPriceBatch(client,current),{inserted:0,replay:true});
+   snap=await persistModelIndex(client,"c".repeat(40),now,buildModelIndex([base,dafiti,size38,other],new Map()));
+   assert.equal(snap.models,2);assert.equal(snap.offers,4);
+   await client.query("COMMIT");
+  }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
+  const fallback={listProducts:async()=>[],countProducts:async()=>0,getFacets:async()=>({}),getProduct:async()=>[],getOffer:async()=>null};
+  const repo=new PgModelIndexRepository(db,snap.snapshotId,fallback,false);
+  const cards=await repo.listProducts({page:1,pageSize:21,sort:"discount-desc",genders:["FEMININO"],sizes:[37],search:"Nike Revolution"});
+  assert.equal(cards.length,2);assert.equal(cards[0].product_name,"Nike Revolution 8 Feminino");
+  assert.equal(cards[0].current_price,"249.90"); assert.equal(cards[0].model_promotion.current_price,"299.90");
+  assert.equal(cards[0].model_stores.length,2);assert.equal(cards[0].model_offer_count,2);
+  assert.equal(cards[0].model_stores[0].price_history.dropPercent,28.57);
+  assert.equal(cards[0].model_stores[1].price_history,undefined);
+  assert.equal(await repo.countProducts({genders:["FEMININO"],sizes:[37]}),2);
+  const facets=await repo.getFacets({sizes:[37]});
+  assert.equal(facets.sizes.find((r:any)=>r.value==="37").count,2);
+  assert.equal(facets.sizes.find((r:any)=>r.value==="38").count,1);
+  assert.ok(facets.activities.every((r:any)=>r.count<=2));
+  const options=await repo.getModelOptions(cards[0].model_id,{},1,50);assert.equal(options.total,3);assert.equal(options.rows[0].current_price,"199.90");
+  const sorted=await repo.listProducts({page:1,pageSize:1,sort:"price-asc"});assert.equal(sorted[0].current_price,"159.90");
+  assert.rejects(db.query("UPDATE uppulse_price_history.observations SET price_cents=1"),/PRICE_HISTORY_IMMUTABLE/);
+ }finally{await db.end()}
+});
