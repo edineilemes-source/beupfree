@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.2"
+VERSION="1.5.3"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -59,6 +59,12 @@ def parse(action,body):
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
  if action in {"PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES"}:
   if not isinstance(d,dict) or set(d)!={"commit"} or not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("NETSHOES_PREVIEW_SHA")
+  return d
+ if action=="CAPTURAR_HISTORICO_MODELOS":
+  if not isinstance(d,dict) or set(d)!={"commit","confirm"} or d.get("confirm")!="CAPTURE_PRIVATE_HISTORY" or not isinstance(d.get("commit"),str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("MODEL_CAPTURE_EXPLICIT_APPROVAL")
+  return d
+ if action=="PREVIEW_MODELOS_NETSHOES":
+  if not isinstance(d,dict) or set(d)!={"commit","snapshot"} or not isinstance(d.get("commit"),str) or not isinstance(d.get("snapshot"),str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]) or not re.fullmatch(r"[0-9a-f]{64}",d["snapshot"]):raise ValueError("MODEL_PREVIEW_SCOPE")
   return d
  if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
   if not isinstance(d,dict) or set(d)!={"commit","merchant","feeds","confirm"} or d["confirm"]!="APPLY_AUDITED_CLONE":raise ValueError("PRICE_EXPLICIT_CLONE_APPROVAL_REQUIRED")
@@ -222,7 +228,8 @@ def safe_tracking_account(data):
  if data["rows"]!=74284 or data["rows"]!=data["matched"]+data["invalid"]+data["mismatched"] or data["dashboardProductLinkRows"]>data["matched"] or data["dbWrites"]!=0 or data["published"]!=0 or data.get("affiliateAccountVerified") is not (data["matched"]==data["rows"]) or data.get("redirectVerified") is not False or data.get("commissionVerified") is not False:
   raise RuntimeError("NETSHOES_TRACKING_RESULT_INVARIANT")
  return {"status":data["status"],**{k:data[k] for k in keys},"affiliateAccountVerified":data["affiliateAccountVerified"],"redirectVerified":False,"commissionVerified":False}
-def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
+def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False,model_snapshot=None):
+ if model_snapshot and not rakuten:raise RuntimeError("MODEL_PREVIEW_SCOPE")
  if rakuten and (branch!=MAIN_BRANCH or port!=5017):raise RuntimeError("NETSHOES_PREVIEW_SCOPE")
  if port==5017 and not rakuten:raise RuntimeError("NETSHOES_PREVIEW_REQUIRED")
  if port==5016 and branch!=MAIN_BRANCH:raise RuntimeError("MAIN_PREVIEW_BRANCH_REQUIRED")
@@ -243,6 +250,7 @@ def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
   shutil.rmtree(path,ignore_errors=True)
   raise
  env=dict(os.environ)
+ env.pop("UPPULSE_MODEL_INDEX_DATABASE_URL",None);env.pop("UPPULSE_MODEL_INDEX_SNAPSHOT_ID",None);env.pop("UPPULSE_PRICE_HISTORY_DATABASE_URL",None)
  url=db_url()
  env.update({"DATABASE_URL":url,"AWIN_CURATOR_DATABASE_URL":url,
   "UPPULSE_PUBLIC_CATALOG_SOURCE":"operational","UPPULSE_PUBLIC_CATALOG_APPROVED":"true",
@@ -275,6 +283,7 @@ def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
    master=cmd(["node","--import","tsx","scripts/rakuten-master-review.ts"],cwd=path,timeout=300,env=env)
    master_report=json.loads(master)
    if master_report.get("status")!="MASTER_REVIEW_READY" or master_report.get("masterWrites")!=0 or master_report.get("published")!=0:raise RuntimeError("NETSHOES_MASTER_REVIEW_FAILED")
+   if model_snapshot:env.update(model_preview_env(path,sha,model_snapshot))
   cmd(["npm","run","build"],cwd=path,timeout=600,env=env)
  env.pop("TAVILY_API_KEY",None);env.pop("OPENAI_API_KEY",None)
  with (S/("preview-"+str(port)+".log")).open("a") as log:
@@ -302,9 +311,16 @@ def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False):
   if result.get("catalogSource")!="operational" or result.get("demonstrative") is not False or result.get("selectedBrandPolicy") is not True or not result.get("products") or len(facets.get("brands",[]))!=37 or len(facets.get("modalidades",[]))!=21:raise RuntimeError("MAIN_PREVIEW_CATALOG_NOT_VERIFIED")
  if rakuten:
   data=json.loads(cmd(["curl","-fsS","--max-time","45","http://127.0.0.1:5017/api/products?limit=1&merchant=Netshoes"],timeout=50))
-  if data.get("total")!=74284 or not data.get("products"):raise RuntimeError("NETSHOES_PREVIEW_DATA_FAILED")
+  if not data.get("products") or (not model_snapshot and data.get("total")!=74284) or (model_snapshot and (not 0<data.get("total",0)<=74284 or not data["products"][0].get("modelComparison"))):raise RuntimeError("NETSHOES_PREVIEW_DATA_FAILED")
   offer=data["products"][0].get("bestOffer") or {}
   if (offer.get("affiliateTrackingPending") is not (not tracking_report["affiliateAccountVerified"]) or bool(offer.get("affiliateUrl")) is not tracking_report["affiliateAccountVerified"]):raise RuntimeError("NETSHOES_PREVIEW_TRACKING_GATE")
+  if model_snapshot:
+   sample=json.loads(cmd(["curl","-fsS","--max-time","45","http://127.0.0.1:5017/api/products?limit=21&view=products&q=Nike%20Revolution%208&genero=feminino"],timeout=50))
+   filtered=json.loads(cmd(["curl","-fsS","--max-time","45","http://127.0.0.1:5017/api/products?limit=21&view=products&q=Nike%20Revolution%208&genero=feminino&tamanho=37"],timeout=50))
+   cards=sample.get("products",[]);sizes=filtered.get("products",[])
+   if any(not r.get("modelComparison") for r in cards+sizes) or len({r["id"] for r in cards})!=len(cards) or any(37 not in (r.get("normalizedSizes") or []) for r in sizes):raise RuntimeError("MODEL_PREVIEW_QUERY_GATE")
+   model_proof={"snapshot":model_snapshot,"models":result.get("total"),"netshoesModels":data.get("total"),"revolution8":sample.get("total"),"size37":filtered.get("total"),"stores":sorted({s["merchant"] for p in cards for s in p["modelComparison"]["stores"]}),"duplicateCards":0}
+   return "Private model preview HTTP "+status+"; "+json.dumps(model_proof,ensure_ascii=False)+"; PORTS -> 5017 -> Open in Browser (private)"
   return "Private combined preview HTTP "+status+"; Netshoes rows="+str(data["total"])+"; Tracking="+json.dumps(tracking_report)+"; Master review="+json.dumps(master_report)+"; PORTS -> 5017 -> Open in Browser (private)"
  return "Preview OK HTTP "+status+"; profile "+profile+" passed. Codespaces PORTS -> "+str(port)+" -> Open in Browser"
 def stop(port):
@@ -501,7 +517,59 @@ def measure_netshoes_preview(sha):
   with ThreadPoolExecutor(max_workers=4) as pool:batch=list(pool.map(request,[q]*4))
   results.append({"first":first,"repeat":second,"parallel4":batch})
  return "Netshoes API latency (loopback, no external links): "+json.dumps({"commit":sha,"queries":results,"concurrency":4,"requests":18,"dbWrites":0})
+def capture_private_models(sha):
+ container,host,port,database,_,_,_,_=catalog_database()
+ if (container,host,port,database)!=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog"):raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
+ path=snapshot(sha,MAIN_BRANCH)
+ try:
+  env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE","CODESPACES")}
+  env.update({"AWIN_CURATOR_DATABASE_URL":db_url(),"UPPULSE_DISABLE_EXTERNAL_JOBS":"true","UPPULSE_PREVIEW_SOURCE_SHA":sha})
+  env.update(private_rakuten_env(path))
+  data=json.loads(cmd(["python3","scripts/provision-price-history.py","--capture-private-preview"],cwd=path,timeout=1200,env=env))
+  if data.get("status")!="PRIVATE_HISTORY_CAPTURED" or data.get("sourceDbWrites")!=0 or data.get("published")!=0 or type(data.get("missingProducts")) is not int:raise RuntimeError("MODEL_CAPTURE_RESULT")
+  for field in ("expectedProducts","missingProducts","verifiedMemberships"):
+   if type(data.get(field)) is not int or not 0<=data[field]<=2000000:raise RuntimeError("MODEL_CAPTURE_COUNTS")
+  safe={"status":data["status"],"commit":sha,"expectedProducts":data["expectedProducts"],"missingProducts":data["missingProducts"],"verifiedMemberships":data["verifiedMemberships"],"sourceDbWrites":0,"published":0,"persisted":[]}
+  for item in data.get("persisted",[]):
+   if item.get("origin") not in ("awin-preview","rakuten-preview"):raise RuntimeError("MODEL_CAPTURE_ORIGIN")
+   for k in ("observations","inserted","sourceRows","rejected","rejectedReferences"):
+    if type(item.get(k)) is not int or not 0<=item[k]<=2000000:raise RuntimeError("MODEL_CAPTURE_COUNTS")
+   safe["persisted"].append({k:item[k] for k in ("origin","observations","inserted","sourceRows","rejected","rejectedReferences")})
+  if len(safe["persisted"])!=2 or len({r["origin"] for r in safe["persisted"]})!=2:raise RuntimeError("MODEL_CAPTURE_ORIGIN")
+  idx=data.get("modelIndex")
+  if idx is not None:
+   if data["missingProducts"]!=0 or not re.fullmatch(r"[0-9a-f]{64}",idx.get("snapshotId","")) or any(type(idx.get(k)) is not int or not 0<idx[k]<=2000000 for k in ("offers","models")) or idx["models"]>idx["offers"]:raise RuntimeError("MODEL_CAPTURE_INDEX")
+   safe["modelIndex"]={k:idx[k] for k in ("snapshotId","offers","models")}
+   fd,tmp=tempfile.mkstemp(prefix=".model-index-",dir=S)
+   try:
+    with os.fdopen(fd,"w") as out:json.dump(safe,out);out.flush();os.fsync(out.fileno())
+    os.replace(tmp,S/"model-index-receipt.json")
+   finally:
+    if os.path.exists(tmp):os.unlink(tmp)
+  else:safe["modelIndex"]=None
+  return "Private price history and model index: "+json.dumps(safe,ensure_ascii=False)
+ finally:shutil.rmtree(path,ignore_errors=True)
+
+def model_preview_env(path,sha,snapshot_id):
+ import stat
+ receipt_path=S/"model-index-receipt.json"
+ receipt=json.loads(receipt_path.read_text())
+ if receipt.get("commit")!=sha or (receipt.get("modelIndex") or {}).get("snapshotId")!=snapshot_id or receipt.get("missingProducts")!=0:raise RuntimeError("MODEL_INDEX_RECEIPT")
+ private=pathlib.Path("/workspaces/uppulse-price-history-private")
+ for p,directory in ((private,True),(private/"state.json",False)):
+  st=p.lstat()
+  if st.st_uid!=os.getuid() or st.st_mode&0o077 or not (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)):raise RuntimeError("MODEL_INDEX_PRIVATE_STATE")
+ state=json.loads((private/"state.json").read_text())
+ if not re.fullmatch(r"[0-9a-f]{64}",state.get("reader","")):raise RuntimeError("MODEL_INDEX_READER")
+ url="postgresql://uppulse_model_reader:"+state["reader"]+"@127.0.0.1:5438/uppulse_price_history"
+ check_env=dict(os.environ);check_env["MODEL_READER_URL"]=url
+ js="const pg=require('pg');(async()=>{const c=new pg.Client({connectionString:process.env.MODEL_READER_URL,options:'-c default_transaction_read_only=on'});try{await c.connect();const r=await c.query(\"SELECT count(*)::int n FROM uppulse_model_index.snapshots s JOIN uppulse_model_index.active a ON a.snapshot_id=s.id WHERE s.id=$1 AND s.source_sha=$2\",[process.argv[1],process.argv[2]]);if(r.rows[0].n!==1)process.exitCode=2;else console.log('OK')}finally{await c.end()}})().catch(()=>{process.exitCode=3})"
+ if cmd(["node","-e",js,snapshot_id,sha],cwd=path,env=check_env,timeout=30)!="OK":raise RuntimeError("MODEL_INDEX_ACTIVE_SNAPSHOT")
+ return {"UPPULSE_MODEL_INDEX_DATABASE_URL":url,"UPPULSE_MODEL_INDEX_SNAPSHOT_ID":snapshot_id}
+
 def execute(action,args):
+ if action=="CAPTURAR_HISTORICO_MODELOS":return capture_private_models(args["commit"])
+ if action=="PREVIEW_MODELOS_NETSHOES":return serve(args["commit"],5017,"basic",MAIN_BRANCH,rakuten=True,model_snapshot=args["snapshot"])
  if action=="AUDITAR_NUMERACAO_NETSHOES":return audit_netshoes_size(args["commit"])
  if action=="MEDIR_VITRINE_NETSHOES":return measure_netshoes_preview(args["commit"])
  if action=="AUDITAR_MASTER_NETSHOES":return audit_netshoes_master(args["commit"])
@@ -758,7 +826,7 @@ def cycle(fast=False):
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES"}:continue
   # Only consumer preview 5015 (read-only) and read-only diagnostics
   # bypass the commercial lane. Curadoria 5013 remains serialized.
   body=issue_body(item)
