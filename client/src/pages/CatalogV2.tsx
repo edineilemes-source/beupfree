@@ -515,6 +515,8 @@ export default function CatalogV2() {
                 affiliateUrl={product.bestOffer?.affiliateUrl || "#"}
                 previewTestUrl={product.bestOffer?.previewTestUrl ?? undefined}
                 skuSize={product.sizeOrigin==="NETSHOES_SKU_INFERRED"?product.normalizedSizes?.[0]:undefined}
+                modelComparison={product.modelComparison}
+                comparisonQuery={catalogRequestParams(filters,query,sortMode,1,PAGE_SIZE).toString()}
                 referenceUrl={product.bestOffer?.referenceUrl ?? undefined}
                 marketplaceName={product.bestOffer?.marketplaceName ?? undefined}
                 sellerName={product.bestOffer?.sellerName ?? undefined}
