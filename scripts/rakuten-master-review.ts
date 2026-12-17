@@ -2,6 +2,7 @@ import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../shared/demographicTaxonomy";
 import {PgCatalogSearchProjectionRepository} from "../server/catalogSearchProjection/repository";
 import {checkNetshoesAccount} from "../server/integrations/rakuten/trackingAccount";
 import {readVariantEvidence} from "./catalog-variant-evidence";
+import {readModelPriceEvidence} from "./catalog-model-price-evidence";
 import pg from "pg";
 import {canonicalGtin} from "../server/integrations/rakuten/reconcile";
 import {parseProductIdentity} from "../shared/product-identity/parser";
@@ -98,7 +99,8 @@ async function main(){
   const allRowsMatch=filtered.every(r=>r.merchant_name==="Netshoes"&&r.gender_normalized==="FEMININO"&&findSelectedBrandFromField(String(r.brand_raw))?.canonical==="Nike"&&Array.isArray(r.normalized_sizes)&&r.normalized_sizes.some((x:unknown)=>Number(x)===37));
   const sizeFilterEvidence={total:filteredTotal,firstPage:filtered.length,facet37:size37,allRowsMatch,ms:Math.round(performance.now()-filterStart),dbWrites:0};
   if(!allRowsMatch||filtered.length!==Math.min(21,filteredTotal)||size37!==filteredTotal)throw Error("NETSHOES_SIZE_FILTER_MISMATCH");
-  console.log(JSON.stringify({variantEvidence,variantSelectorEvidence,sizeFilterEvidence,status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
+  const modelPriceEvidence=await readModelPriceEvidence(current,net);
+  console.log(JSON.stringify({variantEvidence,variantSelectorEvidence,sizeFilterEvidence,modelPriceEvidence,status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
  }finally{await Promise.all([current.end(),net.end()])}
 }
 main().catch(()=>{console.error("MASTER_REVIEW_BLOCKED");process.exitCode=1});
