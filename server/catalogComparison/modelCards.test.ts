@@ -1,0 +1,93 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {groupModelCards,type ModelOffer} from "./modelCards";
+import {buildPriceBatch,historicalPrice,appendPriceBatch,type PriceObservation} from "../priceHistory/ledger";
+import {readVariantPrices,VARIANT_PRICE_SOURCE_SQL} from "./source";
+const base:ModelOffer={provider:"rakuten",merchantKey:"43984",productKey:"n1",variantKey:"v1",offerKey:"o1",
+ name:"Tênis Nike Revolution 8 Feminino Preto",brand:"Nike",merchant:"Netshoes",gender:"FEMININO",ageGroup:"ADULTO",
+ universe:"SNEAKER_CONFIRMED",style:"PERFORMANCE",activities:["RUNNING"],sizes:["37"],colors:["Preto"],size:37,color:"Preto",
+ priceCents:24990,previousCents:null,advertisedDiscount:null,currency:"BRL",available:true};
+const df:ModelOffer={...base,provider:"awin",merchantKey:"17697",merchant:"Dafiti",productKey:"d1",variantKey:"dv1",offerKey:"do1",
+ name:"Tênis de Corrida Nike Revolution 8 Feminino Preto",priceCents:29990,previousCents:59980,advertisedDiscount:50};
+const n38:ModelOffer={...base,productKey:"n2",variantKey:"v2",offerKey:"o2",size:38,sizes:["38"],priceCents:19990};
+test("one reviewed model card with stores, true cheapest and independent advertised discount",()=>{
+ const cards=groupModelCards([base,df,n38]);
+ assert.equal(cards.length,1);const c=cards[0];
+ assert.equal(c.name,"Nike Revolution 8");assert.equal(c.evidence,"REVIEWED_MODEL");assert.equal(c.offerCount,3);
+ assert.equal(c.lowest.priceCents,19990);assert.equal(c.lowest.merchant,"Netshoes");
+ assert.equal(c.bestAdvertisedDiscount?.merchant,"Dafiti");assert.equal(c.bestAdvertisedDiscount?.confirmedDiscount,50);
+ assert.deepEqual(c.stores.map(s=>[s.merchant,s.lowest.priceCents,s.options.length]),[["Netshoes",19990,2],["Dafiti",29990,1]]);
+});
+test("size/color/merchant filters operate on real variant offers before grouping",()=>{
+ const pink={...base,variantKey:"v3",offerKey:"o3",size:37,color:"Rosa",colors:["Rosa"],name:"Tênis Nike Revolution 8 Feminino Rosa",priceCents:17990};
+ const c=groupModelCards([base,df,n38,pink],{sizes:[37],colors:["Preto"]})[0];
+ assert.equal(c.lowest.priceCents,24990);assert.equal(c.offerCount,2);
+ assert.equal(groupModelCards([base,df],{merchants:["Dafiti"]})[0].lowest.priceCents,29990);
+});
+test("do not merge different generations, special versions or demographic axes",()=>{
+ const variants:ModelOffer[]=[base,{...df,name:"Tênis Nike Revolution 7 Feminino",productKey:"7",variantKey:"7",offerKey:"7"},
+ {...df,name:"Tênis Nike Revolution 8 EasyOn Feminino",productKey:"easy",variantKey:"easy",offerKey:"easy"},
+ {...df,name:"Tênis Nike Revolution 8 Masculino",gender:"MASCULINO",variantKey:"m",offerKey:"m"},
+ {...df,name:"Tênis Nike Revolution 8 Infantil Feminino",ageGroup:"INFANTIL",variantKey:"kid",offerKey:"kid"},
+ {...df,ageGroup:null,variantKey:"unknown",offerKey:"unknown"}];
+ assert.equal(groupModelCards(variants).length,6);
+});
+test("unreviewed titles cannot merge across stores without a verified current Master",()=>{
+ const a={...base,name:"Tênis Nike Modelo Desconhecido Feminino"},b={...df,name:a.name};
+ assert.equal(groupModelCards([a,b]).length,2);
+ const master={id:"verified-current",canonicalName:"Nike Modelo Desconhecido"};
+ assert.equal(groupModelCards([{...a,verifiedMaster:master},{...b,verifiedMaster:master}]).length,1);
+});
+test("regular price never fabricates a discount; sorting preserves global cheapest",()=>{
+ const regular=groupModelCards([base])[0];assert.equal(regular.bestAdvertisedDiscount,null);
+ const other={...df,name:"Tênis Nike Revolution 7 Feminino",productKey:"7",offerKey:"7",variantKey:"7",priceCents:9990,previousCents:null,advertisedDiscount:null};
+ assert.equal(groupModelCards([df,base,other],{},"price-asc")[0].lowest.priceCents,9990);
+ assert.equal(groupModelCards([df,base,other],{},"discount-desc")[0].lowest.priceCents,24990);
+ assert.throws(()=>groupModelCards([base,{...base,priceCents:19990}]),/MODEL_OFFER_CONFLICT/);
+});
+const at="2026-12-17T12:00:00.000Z",prior="2026-12-16T12:00:00.000Z";
+const obs:PriceObservation={provider:base.provider,merchantKey:base.merchantKey,variantKey:base.variantKey,offerKey:base.offerKey,
+ priceCents:base.priceCents,previousCents:null,advertisedDiscount:null,currency:"BRL",available:true,
+ observedAt:at,sourceUpdatedAt:null,size:37,color:"Preto"};
+test("history only compares same store, offer, variant and dimensions; no synthetic previous price",()=>{
+ const old={...obs,observedAt:prior,priceCents:34990};
+ const different=[{...old,merchantKey:"another"},{...old,size:38},{...old,color:"Rosa"},{...old,offerKey:"other"}];
+ assert.equal(historicalPrice(obs,different).dropPercent,null);
+ const found=historicalPrice(obs,[old,...different]);assert.equal(found.previous?.priceCents,34990);
+ assert.equal(found.lowest,24990);assert.equal(found.dropPercent,28.57);
+ assert.equal(historicalPrice({...obs,previousCents:49980,advertisedDiscount:50},[]).previous,null);
+ assert.equal(historicalPrice(obs,[{...old,available:false}]).dropPercent,null);
+});
+test("batch stable hash, idempotency, conflict and no implicit backdating",()=>{
+ const other={...obs,offerKey:"different",variantKey:"different"};
+ const input={manifestSha:"a".repeat(64),observedAt:at,rows:[obs,other]};
+ const a=buildPriceBatch(input),b=buildPriceBatch({...input,rows:[other,obs,obs]});
+ assert.equal(a.contentSha,b.contentSha);assert.equal(a.batchId,b.batchId);assert.equal(b.rows.length,2);
+ assert.throws(()=>buildPriceBatch({...input,rows:[obs,{...obs,priceCents:10000}]}),/PRICE_BATCH_CONFLICT/);
+ assert.throws(()=>buildPriceBatch({...input,rows:[{...obs,observedAt:prior}]}),/PRICE_BATCH_TIME/);
+ assert.throws(()=>buildPriceBatch({...input,rows:[{...obs,advertisedDiscount:20}]}),/PRICE_OBSERVATION_REVIEW/);
+});
+test("ledger only writes isolated tables and checks the replay receipt",async()=>{
+ const batch=buildPriceBatch({manifestSha:"a".repeat(64),observedAt:at,rows:[obs]});
+ const queries:string[]=[];let replay=false;
+ const tx={query:async(sql:string)=>{queries.push(sql);
+ if(sql.includes("RETURNING batch_id"))return {rows:replay?[]:[{batch_id:batch.batchId}]};
+ if(sql.includes("SELECT content_sha"))return {rows:[{content_sha:batch.contentSha,row_count:1}]};
+ if(sql.includes("SELECT count"))return {rows:[{n:1}]};
+ return {rows:[]};
+ }};
+ assert.deepEqual(await appendPriceBatch(tx,batch),{inserted:1,replay:false});
+ replay=true;assert.deepEqual(await appendPriceBatch(tx,batch),{inserted:0,replay:true});
+ assert.equal(queries.filter(q=>q.includes("INSERT INTO uppulse_price_history.observations")).length,1);
+ assert.ok(queries.every(q=>q.includes("uppulse_price_history.")));
+});
+test("source reader uses per-variant price, not projection price; Netshoes size evidence scoped",async()=>{
+ const row={provider:"rakuten",merchant_key:"43984",merchant:"Netshoes",product_id:"x",variant_key:"v",offer_key:"o",sku:"SG4-01QW-006-37",gtin:"00000000000001",
+ product_name:base.name,brand_raw:"Nike",audience_normalized:"FEMININO",gender_normalized:"FEMININO",age_group_normalized:"ADULTO",
+ universe:"SNEAKER_CONFIRMED",style:"PERFORMANCE",activities:["RUNNING"],size:null,colour:"Preto",currency:"BRL",current_price:"249.90",original_price:null,savings_percent:null,in_stock:true,is_for_sale:true,last_seen_at:new Date(prior)};
+ const db={query:async(sql:string,params?:any[])=>{assert.equal(sql,VARIANT_PRICE_SOURCE_SQL);assert.equal(params?.[1],"%Revolution%");return {rows:[row,{...row,variant_key:"v2",offer_key:"o2",sku:"SG4-01QW-006-38",current_price:"199.90"},{...row,variant_key:null}]} }};
+ const result=await readVariantPrices(db,at,"%Revolution%");
+ assert.equal(result.rejected,1);assert.equal(result.observations.length,2);assert.equal(result.offers[0].size,37);assert.equal(result.offers[1].priceCents,19990);
+ assert.equal(result.observations[0].previousCents,null);
+ assert.match(VARIANT_PRICE_SOURCE_SQL,/o\.variant_id/);assert.match(VARIANT_PRICE_SOURCE_SQL,/o\.current_price/);
+});
