@@ -125,3 +125,28 @@ test("only private Netshoes repo uses SKU size consistently across list/count/fa
  await new PgCatalogSearchProjectionRepository(db,false,true).countProducts(f);
  assert.doesNotMatch(calls[3].sql,/v.merchant_product_id/);
 });
+
+test("federated first page ranks narrow rows and hydrates only selected offers",async()=>{
+ const calls:{sql:string;params:unknown[]}[]=[];
+ const repo=new PgCatalogSearchProjectionRepository({query:async(sql:string,params:unknown[])=>{calls.push({sql,params});return{rows:[]}}} as any,false,true,true);
+ await repo.listProducts({externalMerchantId:"43984",page:1,pageSize:21,sort:"price-asc"});
+ const q=calls[0],parts=q.sql.split(") SELECT c.*,o.affiliate_url");
+ assert.equal(parts.length,2);
+ assert.match(parts[0],/WITH ranked AS MATERIALIZED/);
+ assert.match(parts[0],/LIMIT \$2 OFFSET \$3/);
+ assert.doesNotMatch(parts[0],/c\.\*|affiliate_url|product_variants/);
+ assert.match(parts[1],/LEFT JOIN product_variants/);
+ assert.match(parts[1],/ORDER BY r\.__federated_sort ASC NULLS LAST/);
+ await repo.listProducts({externalMerchantId:"43984",sizes:[40],page:2,pageSize:21,sort:"price-asc"});
+ const filtered=calls[1].sql.split(") SELECT c.*,o.affiliate_url")[0];
+ assert.match(filtered,/LEFT JOIN product_variants/);
+ assert.match(filtered,/normalized_sizes END\) &&/);
+ assert.deepEqual(calls[1].params,["43984",[40],21,21]);
+});
+test("production detail and click bind identifiers rather than literal parameter numbers",async()=>{
+ const calls:{sql:string;params:unknown[]}[]=[];
+ const repo=new PgCatalogSearchProjectionRepository({query:async(sql:string,params:unknown[])=>{calls.push({sql,params});return{rows:[]}}} as any,true);
+ await repo.getProduct("product-id");await repo.getOffer("offer-id");
+ assert.ok(calls[0].sql.includes("c.product_id=$"+calls[0].params.length+" ORDER BY"));
+ assert.ok(calls[1].sql.endsWith("c.representative_offer_id=$"+calls[1].params.length));
+});
