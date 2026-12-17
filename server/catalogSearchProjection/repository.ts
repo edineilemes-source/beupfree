@@ -3,7 +3,7 @@ import {SPORT_FILTER_OPTIONS,SPORT_SOURCE_CODES} from "@shared/product-knowledge
 import {DEMOGRAPHIC_TAXONOMY_VERSION, type Gender, type AgeGroup} from "@shared/demographicTaxonomy";
 import {COLOR_TAXONOMY_VERSION, ColorFilterError, colorFamily} from "@shared/colorTaxonomy";
 import type pg from "pg";
-import {NETSHOES_SIZE_SQL} from "../integrations/rakuten/skuSize";
+import {NETSHOES_SIZE_SQL, inferNetshoesSkuSize} from "../integrations/rakuten/skuSize";
 import type { CatalogPreviewSort } from "@shared/catalogPreview";
 
 // Normalize stored activity codes to the 21 public sports BEFORE DISTINCT,
@@ -17,7 +17,7 @@ const sportActivityCase="CASE "+
 
 export type SearchProjectionFilters={productionScope?:boolean;selectedBrandsOnly?:boolean;externalMerchantId?:string;merchant?:string;merchants?:string[];brands?:string[];colors?:string[];genders?:Gender[];ageGroups?:AgeGroup[];demographicVersion?:string;audiences?:string[];excludeAudiences?:string[];sizes?:number[];activities?:string[];styles?:string[];discountBuckets?:string[];priceMin?:number;priceMax?:number;available?:boolean;search?:string;impossible?:boolean;page:number;pageSize:number;sortReference?:string;sort:CatalogPreviewSort|"recent-desc"};
 type AppliedFilters=Omit<SearchProjectionFilters,"page"|"pageSize"|"sort">;
-export interface CatalogSearchProjectionRepository{listProducts(filters:SearchProjectionFilters):Promise<Record<string,unknown>[]>;countProducts(filters:AppliedFilters):Promise<number>;getProduct(productId:string):Promise<Record<string,unknown>[]>;getOffer(offerId:string):Promise<Record<string,unknown>|null>;getFacets(filters:AppliedFilters):Promise<Record<string,unknown>>}
+export interface CatalogSearchProjectionRepository{listProducts(filters:SearchProjectionFilters):Promise<Record<string,unknown>[]>;countProducts(filters:AppliedFilters):Promise<number>;getProduct(productId:string):Promise<Record<string,unknown>[]>;getOffer(offerId:string):Promise<Record<string,unknown>|null>;getFacets(filters:AppliedFilters):Promise<Record<string,unknown>>;getVariantOptions?(productId:string):Promise<Record<string,unknown>[]>}
 type Queryable=Pick<pg.Pool,"query">;
 const fold=(value:string)=>value.normalize("NFKC").trim().toLocaleLowerCase("pt-BR");
 const searchTerms=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLocaleLowerCase("pt-BR").split(/\s+/).filter(Boolean);
@@ -85,6 +85,39 @@ export class PgCatalogSearchProjectionRepository implements CatalogSearchProject
  }
  return(await this.db.query(`SELECT c.*,o.affiliate_url,m.name merchant_name${this.sizeSelect()}${this.federatedOrder?`,${key} AS __federated_sort`:""} FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id JOIN offers o ON o.id=c.representative_offer_id${this.sizeJoin()} WHERE ${this.sizeWhere(q.sql)} ORDER BY ${order} LIMIT $${q.params.length-1} OFFSET $${q.params.length}`,q.params)).rows;}
  async countProducts(f:AppliedFilters){const q=buildProjectionWhere(this.scope(f));return Number((await this.db.query(`SELECT count(*)::int total FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id${this.netshoesSkuSizes&&f.sizes?.length?" JOIN offers o ON o.id=c.representative_offer_id"+this.sizeJoin():""} WHERE ${this.sizeWhere(q.sql)}`,q.params)).rows[0]?.total??0);}
+ /** Private, on-demand supplier grouping; never rewrites Master or list totals. */
+ async getVariantOptions(productId:string){
+  if(!this.netshoesSkuSizes)return [];
+  const seed=(await this.db.query(`SELECT v.merchant_product_id sku,v.gtin,c.product_name,c.brand_normalized,c.merchant_id,c.provider_id
+   FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id
+   JOIN offers o ON o.id=c.representative_offer_id${this.sizeJoin()}
+   WHERE c.product_id=$1 AND m.external_merchant_id='43984' AND m.name='Netshoes'
+   AND c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.demographic_taxonomy_version=$2`,[productId,DEMOGRAPHIC_TAXONOMY_VERSION])).rows;
+  if(seed.length!==1||!/^\\d{14}$/.test(String(seed[0].gtin??"")))return [];
+  const group=inferNetshoesSkuSize(seed[0].sku);
+  if(!group)return [];
+  const rows=(await this.db.query(`SELECT c.*,o.affiliate_url,m.name merchant_name,v.merchant_product_id sku,v.gtin${this.sizeSelect()}
+   FROM product_variants v JOIN offers o ON o.variant_id=v.id AND o.product_id=v.product_id AND o.provider_id=v.provider_id AND o.merchant_id=v.merchant_id
+   JOIN catalog_search_products c ON c.representative_offer_id=o.id AND c.product_id=v.product_id AND c.provider_id=v.provider_id AND c.merchant_id=v.merchant_id
+   JOIN commerce_merchants m ON m.id=c.merchant_id
+   WHERE v.merchant_id=$1 AND v.provider_id=$2 AND v.merchant_product_id LIKE $3
+   AND m.external_merchant_id='43984' AND m.name='Netshoes'
+   AND c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.demographic_taxonomy_version=$4
+   LIMIT 34`,[seed[0].merchant_id,seed[0].provider_id,group.group+"-%",DEMOGRAPHIC_TAXONOMY_VERSION])).rows;
+  // Reject an entire ambiguous group, including unsupported sizes, not just
+  // the conflicting member. A group is a supplier hypothesis, not Master.
+  if(rows.length<2||rows.length>33||!rows.some(r=>r.product_id===productId))return [];
+  const sizes=new Set<number>(),gtins=new Set<string>();
+  for(const r of rows){
+   const size=inferNetshoesSkuSize(r.sku);
+   if(!size||size.group!==group.group||!/^\\d{14}$/.test(String(r.gtin??""))||gtins.has(r.gtin)||sizes.has(size.size)||
+     r.product_name!==seed[0].product_name||r.brand_normalized!==seed[0].brand_normalized||
+     Number(r.current_price)<=0||!Number.isFinite(Number(r.current_price))||r.currency!=="BRL"||
+     !Array.isArray(r.normalized_sizes)||r.normalized_sizes.length!==1||Number(r.normalized_sizes[0])!==size.size)return [];
+   gtins.add(r.gtin);sizes.add(size.size);
+  }
+  return rows.sort((a,b)=>Number(a.normalized_sizes[0])-Number(b.normalized_sizes[0]));
+ }
  async getProduct(productId:string){if(this.productionScope){const q=buildProjectionWhere(this.scope({}));q.params.push(productId);return(await this.db.query(`SELECT c.*,o.affiliate_url,m.name merchant_name FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id JOIN offers o ON o.id=c.representative_offer_id WHERE ${q.sql} AND c.product_id=$${q.params.length} ORDER BY c.merchant_id`,q.params)).rows;}return(await this.db.query(`SELECT c.*,o.affiliate_url,m.name merchant_name${this.sizeSelect()} FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id JOIN offers o ON o.id=c.representative_offer_id${this.sizeJoin()} WHERE c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.demographic_taxonomy_version=$2 AND c.product_id=$1 ORDER BY c.merchant_id`,[productId,DEMOGRAPHIC_TAXONOMY_VERSION])).rows;}
  async getOffer(offerId:string){if(this.productionScope){const q=buildProjectionWhere(this.scope({}));q.params.push(offerId);return(await this.db.query(`SELECT c.product_id,c.representative_offer_id,c.brand_raw,o.affiliate_url,m.name merchant_name FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id JOIN offers o ON o.id=c.representative_offer_id WHERE ${q.sql} AND c.representative_offer_id=$${q.params.length}`,q.params)).rows[0]??null;}return(await this.db.query(`SELECT c.product_id,c.representative_offer_id,c.brand_raw,o.affiliate_url,m.name merchant_name FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id JOIN offers o ON o.id=c.representative_offer_id WHERE c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.representative_offer_id=$1`,[offerId])).rows[0]??null;}
  async getFacets(f:AppliedFilters){
