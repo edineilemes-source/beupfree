@@ -2,6 +2,7 @@ import {type CatalogSearchProjectionRepository,type SearchProjectionFilters,type
 import {PreviewQueryCache,privateNetshoesOffer} from "../catalogSearchProjection/federatedPreview";
 import {findSelectedBrandFromField} from "../../shared/product-knowledge/brand-policy";
 import {foldModelSearch} from "./indexBuilder";
+import {SPORT_SOURCE_CODES,SPORT_FILTER_OPTIONS} from "../../shared/product-knowledge/sports-taxonomy";
 type Row=Record<string,any>;
 type Filters=Omit<SearchProjectionFilters,"page"|"pageSize"|"sort">;
 type Queryable={query:(sql:string,params?:any[])=>Promise<{rows:Row[]}>};
@@ -43,6 +44,23 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   if(!/^[a-f0-9]{64}$/.test(snapshotId))throw Error("MODEL_INDEX_SNAPSHOT");
  }
  private safe(row:Row){return row.provider==="rakuten"&&row.merchant_key==="43984"?privateNetshoesOffer(row,this.accountVerified):row}
+ private async attachHistory(rows:Row[]){
+  if(!rows.length)return;
+  const inputs=rows.map((r,ord)=>({ord,provider:r.provider,merchant_key:r.merchant_key,variant_key:r.variant_key,offer_key:r.offer_key,size:r.size,color:r.color}));
+  const results=await this.db.query(`SELECT x.ord,prior.price_cents prior_cents,prior.observed_at prior_at,points.minimum,points.n
+   FROM jsonb_to_recordset($2::jsonb) x(ord int,provider text,merchant_key text,variant_key text,offer_key text,size numeric,color text)
+   JOIN uppulse_model_index.snapshots s ON s.id=$1
+   LEFT JOIN LATERAL (SELECT min(o.price_cents) minimum,count(DISTINCT o.observed_at)::int n FROM uppulse_price_history.observations o
+    WHERE o.provider=x.provider AND o.merchant_key=x.merchant_key AND o.variant_key=x.variant_key AND o.offer_key=x.offer_key AND o.size IS NOT DISTINCT FROM x.size AND o.color IS NOT DISTINCT FROM x.color
+    AND o.available AND o.observed_at>=s.observed_at-interval '30 days' AND o.observed_at<=s.observed_at) points ON true
+   LEFT JOIN LATERAL (SELECT min(o.price_cents) price_cents,o.observed_at FROM uppulse_price_history.observations o
+    WHERE o.provider=x.provider AND o.merchant_key=x.merchant_key AND o.variant_key=x.variant_key AND o.offer_key=x.offer_key AND o.size IS NOT DISTINCT FROM x.size AND o.color IS NOT DISTINCT FROM x.color AND o.available
+    AND o.observed_at>=s.observed_at-interval '30 days' AND o.observed_at<s.observed_at GROUP BY o.observed_at HAVING min(o.price_cents)=max(o.price_cents) ORDER BY o.observed_at DESC LIMIT 1) prior ON true`,[this.snapshotId,JSON.stringify(inputs)]);
+  for(const h of results.rows){const row=rows[h.ord];if(!row||Number(h.n)<2||h.prior_cents==null)continue;
+   const current=Math.round(Number(row.current_price)*100),prior=Number(h.prior_cents);
+   row.price_history={windowDays:30,points:Number(h.n),previousCents:prior,previousAt:h.prior_at,minimumCents:Number(h.minimum),dropPercent:prior>current?Math.floor((prior-current)*10000/prior)/100:null};
+  }
+ }
  listProducts(f:SearchProjectionFilters){return this.pages.get(JSON.stringify([safeKey(f),f.page,f.pageSize,f.sort]),()=>this.loadProducts(f))}
  private async loadProducts(f:SearchProjectionFilters){
   const offset=(f.page-1)*f.pageSize;
@@ -58,12 +76,13 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
  SELECT p.model_id,p.offer_count,c.payload,pr.payload promotion,
  COALESCE((SELECT jsonb_agg(s.payload ORDER BY s.price_cents,s.merchant,s.offer_id) FROM stores s WHERE s.model_id=p.model_id),'[]'::jsonb) stores
  FROM page p JOIN cheapest c USING(model_id) LEFT JOIN promotions pr USING(model_id) ORDER BY p.position`,q.params);
+  await this.attachHistory(result.rows.flatMap(r=>r.stores));
   return result.rows.map(r=>({...this.safe(r.payload),model_id:r.model_id,model_offer_count:r.offer_count,model_stores:r.stores.map((s:Row)=>this.safe(s)),model_promotion:r.promotion?this.safe(r.promotion):null}));
  }
  countProducts(f:Filters){return this.totals.get(safeKey(f),async()=>{const q=indexWhere(this.snapshotId,f);return Number((await this.db.query("SELECT count(DISTINCT model_id)::int total FROM uppulse_model_index.offers WHERE "+q.sql,q.params)).rows[0]?.total??0)})}
  getFacets(f:Filters){return this.facets.get(safeKey(f),()=>this.loadFacets(f))}
  private async loadFacets(f:Filters){
-  const specs=[["brands","brand"],["genders","gender"],["ageGroups","age_group"],["audiences","audience"],["sizes","size"],["styles","style"],["merchants","merchant"],["activities","unnest(activities)"],["colors","unnest(colors)"]] as const;
+  const specs=[["brands","brand"],["genders","gender"],["ageGroups","age_group"],["audiences","audience"],["sizes","size"],["styles","style"],["merchants","merchant"],["colors","unnest(colors)"]] as const;
   // Bounded sequential scans: avoid nine concurrent heavy queries on the small preview database.
   const result:Row={};
   for(const [dimension,expr] of specs){
@@ -71,6 +90,12 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
    result[dimension]=(await this.db.query(`SELECT value::text value,count(DISTINCT model_id)::int count FROM
     (SELECT model_id,${expr} value FROM uppulse_model_index.offers WHERE ${q.sql}) x WHERE value IS NOT NULL GROUP BY value ORDER BY count DESC,value`,q.params)).rows;
   }
+  const sport=indexWhere(this.snapshotId,f,"activities");
+  const labels=SPORT_FILTER_OPTIONS.flatMap(label=>SPORT_SOURCE_CODES[label].map(code=>({label,code})));
+  sport.params.push(JSON.stringify(labels));
+  result.activities=(await this.db.query(`SELECT l.label value,count(DISTINCT o.model_id)::int count FROM
+    (SELECT model_id,unnest(activities) code FROM uppulse_model_index.offers WHERE ${sport.sql}) o
+    JOIN jsonb_to_recordset(${sport.params.length}::jsonb) l(label text,code text) USING(code) GROUP BY l.label ORDER BY count DESC,l.label`,sport.params)).rows;
   const q=indexWhere(this.snapshotId,f,"discounts");
   result.discounts=(await this.db.query("SELECT jsonb_build_object("+Object.entries(buckets).map(([label,predicate])=>"'"+label+"',count(DISTINCT model_id) FILTER(WHERE "+predicate+")").join(",")+") discounts FROM uppulse_model_index.offers WHERE "+q.sql,q.params)).rows[0]?.discounts??{};
   const p=indexWhere(this.snapshotId,f,"price");
@@ -83,10 +108,11 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   const where=q.sql+" AND model_id=$"+q.params.length;
   const total=Number((await this.db.query("SELECT count(*)::int total FROM uppulse_model_index.offers WHERE "+where,q.params)).rows[0]?.total??0);
   q.params.push(pageSize,(page-1)*pageSize);
-  const rows=(await this.db.query("SELECT payload FROM uppulse_model_index.offers WHERE "+where+" ORDER BY price_cents,merchant,offer_id LIMIT $"+(q.params.length-1)+" OFFSET $"+q.params.length,q.params)).rows.map(r=>this.safe(r.payload));
-  return {total,rows};
+  const rows=(await this.db.query("SELECT payload FROM uppulse_model_index.offers WHERE "+where+" ORDER BY price_cents,merchant,offer_id LIMIT $"+(q.params.length-1)+" OFFSET $"+q.params.length,q.params)).rows.map(r=>r.payload as Row);
+  await this.attachHistory(rows);
+  return {total,rows:rows.map(r=>this.safe(r))};
  }
- getProduct(id:string){return this.fallback.getProduct(id)}
+ async getProduct(id:string){if(!/^[a-f0-9]{64}$/.test(id))return this.fallback.getProduct(id);return (await this.getModelOptions(id,{},1,100)).rows}
  getOffer(id:string){return this.fallback.getOffer(id)}
  getVariantOptions(id:string){return this.fallback.getVariantOptions?.(id)??Promise.resolve([])}
 }
