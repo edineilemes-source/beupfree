@@ -106,7 +106,7 @@ test("federated facets share identical scopes without collapsing selected dimens
  assert.match(calls[1].sql,/facet_sizes AS MATERIALIZED/);
 });
 
-import {inferNetshoesSkuSize} from "../integrations/rakuten/skuSize";
+import {inferNetshoesSkuSize,NETSHOES_SIZE_SQL} from "../integrations/rakuten/skuSize";
 test("Netshoes SKU pattern covers confirmed sample, not color or unknown format",()=>{
  for(const size of [39,40,41,42,43,44]){
   const result=inferNetshoesSkuSize("SG4-01QW-006-"+size);
@@ -167,4 +167,22 @@ test("private size options preserve each variant price and reject ambiguous grou
   rows=[first,bad];assert.deepEqual(await repo.getVariantOptions("id39"),[]);
  }
  const before=calls;assert.deepEqual(await new PgCatalogSearchProjectionRepository(db,true).getVariantOptions("id39"),[]);assert.equal(calls,before);
+});
+
+test("Nike feminine Netshoes size 37 preserves SQL regex literals in every filtered query",async()=>{
+ const calls:{sql:string;params:unknown[]}[]=[];
+ const repo=new PgCatalogSearchProjectionRepository({query:async(sql:string,params:unknown[])=>{calls.push({sql,params});return {rows:[{total:1,facets:{}}]}}} as any,false,true,true);
+ const f={externalMerchantId:"43984",merchants:["Netshoes"],selectedBrandsOnly:true,brands:["Nike"],genders:["FEMININO"] as const,sizes:[37],available:true};
+ const filters={...f,genders:[...f.genders]};
+ await repo.listProducts({...filters,page:1,pageSize:21,sort:"discount-desc"});
+ await repo.countProducts(filters);
+ await repo.getFacets(filters);
+ for(const {sql,params} of calls){
+  const exact="("+NETSHOES_SIZE_SQL+") && ";
+  assert.ok(sql.includes(exact),"size predicate must retain both regex anchors and not expand replacement tokens");
+  assert.ok(sql.includes("v.gtin ~ '^[0-9]{14}$'"));
+  const rest=sql.slice(sql.indexOf(exact)+exact.length);
+  const match=rest.match(/^\$(\d+)::numeric\[\]/);
+  assert.ok(match);assert.deepEqual(params[Number(match[1])-1],[37]);
+ }
 });
