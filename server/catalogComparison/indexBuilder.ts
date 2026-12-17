@@ -53,7 +53,7 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships){
    size_origin:o.sizeOrigin??null,primary_image_url:validUrl(o.sourceImage),source_updated_at:o.sourceUpdatedAt??null,
    current_price:(o.priceCents/100).toFixed(2),previous_price:((o.previousCents??o.priceCents)/100).toFixed(2),
    discount_percent:o.advertisedDiscount??0,promotion_status:o.advertisedDiscount!==null?"PROMOTION_CONFIRMED":"REGULAR_PRICE",
-   affiliate_url:validUrl(o.affiliateUrl),model_id:modelId,model_evidence:identity.evidence,size:o.size,color:o.color,provider:o.provider,merchant_key:o.merchantKey};
+   affiliate_url:validUrl(o.affiliateUrl),model_id:modelId,model_evidence:identity.evidence,size:o.size,color:o.color,provider:o.provider,merchant_key:o.merchantKey,variant_key:o.variantKey,offer_key:o.offerKey};
   rows.push({modelId,offerId:o.offerId,sourceProductId:o.productId,merchant:o.merchant,merchantKey:o.merchantKey,provider:o.provider,name,brand,
    gender:o.gender,ageGroup:o.ageGroup,audience:o.audience??null,style:o.style,activities:o.activities,colors:o.colorFamilyIds??[],size:o.size,
    priceCents:o.priceCents,discount:o.advertisedDiscount,lastSeenAt:o.sourceUpdatedAt??null,searchText:foldModelSearch([name,o.name,brand,o.merchant].join(" ")),payload});
