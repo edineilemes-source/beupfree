@@ -1,7 +1,7 @@
 import type {Pool} from 'pg';
 import {DEMOGRAPHIC_TAXONOMY_VERSION} from '../../shared/demographicTaxonomy';
 // A member is readable only while its observed source is unchanged. Never require identity for publication.
-const currentMembership=`m.valid_to IS NULL AND p.main_name=m.evidence->'snapshot'->'input'->>'name'
+export const currentMembership=`m.valid_to IS NULL AND p.main_name=m.evidence->'snapshot'->'input'->>'name'
  AND p.updated_at IS NOT DISTINCT FROM (m.evidence->'sourceRevision'->>'productUpdatedAt')::timestamptz
  AND e.last_seen_at IS NOT DISTINCT FROM (m.evidence->'sourceRevision'->>'identityLastSeenAt')::timestamptz
  AND (SELECT count(*) FROM product_variants v WHERE v.product_id=e.product_id AND v.provider_id=e.provider_id AND v.merchant_id=e.merchant_id)
@@ -44,4 +44,22 @@ export async function readMaster(db:Pick<Pool,'query'>,productId:string){
   technicalQualifiers:master.technical_qualifiers,modelFamily:master.attribute_evidence.master.modelFamily,
   canonicalNameStatus:master.attribute_evidence.canonicalNameStatus},
   equivalenceScope:'MASTER_ONLY',skuEquivalence:false,members:members.map(({evidence,...member})=>member),offers:validOffers};
+}
+
+/** Validate complete current membership groups once for the offline model index,
+ * using the same revision and variant checks as the existing reader. */
+export async function readVerifiedModelMemberships(db:Pick<Pool,"query">){
+ const result=await db.query(`WITH current_members AS MATERIALIZED (
+ SELECT m.master_product_id,e.product_id,e.provider_id,e.merchant_id,
+  (${currentMembership}) AS current FROM product_master_memberships m
+ JOIN external_product_identities e ON e.id=m.external_product_identity_id JOIN products p ON p.id=e.product_id
+ WHERE m.valid_to IS NULL
+ ), complete AS (SELECT master_product_id FROM current_members GROUP BY master_product_id HAVING bool_and(current IS TRUE))
+ SELECT cm.product_id,cp.code provider,mer.external_merchant_id merchant_key,
+ min(cm.master_product_id) id,min(mp.canonical_name) canonical_name
+ FROM current_members cm JOIN complete using(master_product_id)
+ JOIN master_products mp ON mp.id=cm.master_product_id
+ JOIN commerce_providers cp ON cp.id=cm.provider_id JOIN commerce_merchants mer ON mer.id=cm.merchant_id AND mer.provider_id=cm.provider_id
+ GROUP BY cm.product_id,cp.code,mer.external_merchant_id HAVING count(DISTINCT cm.master_product_id)=1 AND min(mp.canonical_name) IS NOT NULL`);
+ return new Map<string,{id:string;canonicalName:string}>(result.rows.map(r=>[JSON.stringify([r.provider,r.merchant_key,r.product_id]),{id:r.id,canonicalName:r.canonical_name}]));
 }
