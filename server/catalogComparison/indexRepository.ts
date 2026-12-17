@@ -1,0 +1,92 @@
+import {type CatalogSearchProjectionRepository,type SearchProjectionFilters,type FacetDimension} from "../catalogSearchProjection/repository";
+import {PreviewQueryCache,privateNetshoesOffer} from "../catalogSearchProjection/federatedPreview";
+import {findSelectedBrandFromField} from "../../shared/product-knowledge/brand-policy";
+import {foldModelSearch} from "./indexBuilder";
+type Row=Record<string,any>;
+type Filters=Omit<SearchProjectionFilters,"page"|"pageSize"|"sort">;
+type Queryable={query:(sql:string,params?:any[])=>Promise<{rows:Row[]}>};
+const keys:Record<FacetDimension,(keyof Filters)[]>={brands:["brands"],genders:["genders"],ageGroups:["ageGroups"],audiences:["audiences","excludeAudiences"],sizes:["sizes"],styles:["styles"],activities:["activities"],merchants:["merchant","merchants"],colors:["colors"],discounts:["discountBuckets"],price:["priceMin","priceMax"]};
+const buckets:Record<string,string>={"50% ou mais":"discount>=50","40% - 49%":"discount>=40 AND discount<50","30% - 39%":"discount>=30 AND discount<40","20% - 29%":"discount>=20 AND discount<30","Até 19%":"discount>0 AND discount<20","Sem desconto":"discount IS NULL"};
+export function indexWhere(snapshotId:string,filters:Filters,exclude?:FacetDimension){
+ if(!/^[a-f0-9]{64}$/.test(snapshotId))throw Error("MODEL_INDEX_SNAPSHOT");
+ const f={...filters};if(exclude)for(const k of keys[exclude])delete f[k];
+ const params:unknown[]=[snapshotId],parts=["snapshot_id=$1"],add=(x:unknown)=>{params.push(x);return "$"+params.length};
+ if(f.impossible||f.available===false)parts.push("false");
+ if(f.externalMerchantId)parts.push("merchant_key="+add(f.externalMerchantId));
+ if(f.merchant)parts.push("merchant="+add(f.merchant));
+ for(const [column,values] of [["merchant",f.merchants],["brand",f.brands?.flatMap(b=>{const brand=findSelectedBrandFromField(b)?.canonical;return brand?[brand]:[]})],["gender",f.genders],["age_group",f.ageGroups],["audience",f.audiences],["style",f.styles]] as const){
+  if(values?.length)parts.push(column+"=ANY("+add(values)+"::text[])");
+ }
+ if(f.brands?.length&&!f.brands.some(b=>Boolean(findSelectedBrandFromField(b))))parts.push("false");
+ if(f.excludeAudiences?.length)parts.push("NOT(audience=ANY("+add(f.excludeAudiences)+"::text[]))");
+ if(f.sizes?.length)parts.push("size=ANY("+add(f.sizes)+"::numeric[])");
+ if(f.colors?.length)parts.push("colors && "+add(f.colors)+"::text[]");
+ if(f.activities?.length)parts.push("activities && "+add(f.activities)+"::text[]");
+ if(f.discountBuckets?.length){const valid=f.discountBuckets.flatMap(b=>buckets[b]?["("+buckets[b]+")"]:[]);parts.push(valid.length?"("+valid.join(" OR ")+")":"false")}
+ if(f.priceMin!=null)parts.push("price_cents>="+add(Math.ceil(f.priceMin*100)));
+ if(f.priceMax!=null)parts.push("price_cents<="+add(Math.floor(f.priceMax*100)));
+ if(f.search)for(const term of foldModelSearch(f.search).trim().split(/\s+/).filter(Boolean))parts.push("strpos(search_text,"+add(term)+")>0");
+ return {sql:parts.join(" AND "),params};
+}
+const safeKey=(f:Filters)=>JSON.stringify(Object.entries(f).sort(([a],[b])=>a.localeCompare(b)));
+const aggregateOrders:Record<SearchProjectionFilters["sort"],string>={
+ "price-asc":"lowest ASC","price-desc":"lowest DESC","discount-desc":"best_discount DESC NULLS LAST","discount-asc":"COALESCE(best_discount,0) ASC","recent-desc":"latest DESC NULLS LAST",
+ "name-asc":"name ASC","brand-asc":"brand ASC,name ASC",recommended:"best_discount DESC NULLS LAST,latest DESC NULLS LAST,lowest ASC"
+};
+/** All queries are pinned to a verified immutable snapshot in the isolated
+ * private database. Never a page-local client grouping. */
+export class PgModelIndexRepository implements CatalogSearchProjectionRepository{
+ private readonly pages=new PreviewQueryCache<Row[]>(15000,48);
+ private readonly totals=new PreviewQueryCache<number>(30000,64);
+ private readonly facets=new PreviewQueryCache<Row>(30000,48);
+ constructor(private db:Queryable,private snapshotId:string,private fallback:CatalogSearchProjectionRepository,private accountVerified:boolean){
+  if(!/^[a-f0-9]{64}$/.test(snapshotId))throw Error("MODEL_INDEX_SNAPSHOT");
+ }
+ private safe(row:Row){return row.provider==="rakuten"&&row.merchant_key==="43984"?privateNetshoesOffer(row,this.accountVerified):row}
+ listProducts(f:SearchProjectionFilters){return this.pages.get(JSON.stringify([safeKey(f),f.page,f.pageSize,f.sort]),()=>this.loadProducts(f))}
+ private async loadProducts(f:SearchProjectionFilters){
+  const offset=(f.page-1)*f.pageSize;
+  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(f.pageSize)||f.pageSize<1||f.pageSize>100)throw Error("MODEL_INDEX_PAGE");
+  const q=indexWhere(this.snapshotId,f),sort=aggregateOrders[f.sort]??aggregateOrders.recommended;
+  q.params.push(f.pageSize,offset);
+  const result=await this.db.query(`WITH matched AS MATERIALIZED (SELECT * FROM uppulse_model_index.offers WHERE ${q.sql}),
+ groups AS (SELECT model_id,min(price_cents) lowest,max(discount) best_discount,max(last_seen_at) latest,min(name) name,min(brand) brand,count(*)::int offer_count FROM matched GROUP BY model_id),
+ page AS MATERIALIZED (SELECT *,row_number() over(ORDER BY ${sort},model_id) position FROM groups ORDER BY ${sort},model_id LIMIT $${q.params.length-1} OFFSET $${q.params.length}),
+ cheapest AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM matched m JOIN page p USING(model_id) ORDER BY m.model_id,m.price_cents,m.offer_id),
+ stores AS (SELECT DISTINCT ON (m.model_id,m.merchant) m.model_id,m.merchant,m.price_cents,m.offer_id,m.payload FROM matched m JOIN page p USING(model_id) ORDER BY m.model_id,m.merchant,m.price_cents,m.offer_id),
+ promotions AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM matched m JOIN page p USING(model_id) WHERE m.discount IS NOT NULL ORDER BY m.model_id,m.discount DESC,m.price_cents,m.offer_id)
+ SELECT p.model_id,p.offer_count,c.payload,pr.payload promotion,
+ COALESCE((SELECT jsonb_agg(s.payload ORDER BY s.price_cents,s.merchant,s.offer_id) FROM stores s WHERE s.model_id=p.model_id),'[]'::jsonb) stores
+ FROM page p JOIN cheapest c USING(model_id) LEFT JOIN promotions pr USING(model_id) ORDER BY p.position`,q.params);
+  return result.rows.map(r=>({...this.safe(r.payload),model_id:r.model_id,model_offer_count:r.offer_count,model_stores:r.stores.map((s:Row)=>this.safe(s)),model_promotion:r.promotion?this.safe(r.promotion):null}));
+ }
+ countProducts(f:Filters){return this.totals.get(safeKey(f),async()=>{const q=indexWhere(this.snapshotId,f);return Number((await this.db.query("SELECT count(DISTINCT model_id)::int total FROM uppulse_model_index.offers WHERE "+q.sql,q.params)).rows[0]?.total??0)})}
+ getFacets(f:Filters){return this.facets.get(safeKey(f),()=>this.loadFacets(f))}
+ private async loadFacets(f:Filters){
+  const specs=[["brands","brand"],["genders","gender"],["ageGroups","age_group"],["audiences","audience"],["sizes","size"],["styles","style"],["merchants","merchant"],["activities","unnest(activities)"],["colors","unnest(colors)"]] as const;
+  // Bounded sequential scans: avoid nine concurrent heavy queries on the small preview database.
+  const result:Row={};
+  for(const [dimension,expr] of specs){
+   const q=indexWhere(this.snapshotId,f,dimension);
+   result[dimension]=(await this.db.query(`SELECT value::text value,count(DISTINCT model_id)::int count FROM
+    (SELECT model_id,${expr} value FROM uppulse_model_index.offers WHERE ${q.sql}) x WHERE value IS NOT NULL GROUP BY value ORDER BY count DESC,value`,q.params)).rows;
+  }
+  const q=indexWhere(this.snapshotId,f,"discounts");
+  result.discounts=(await this.db.query("SELECT jsonb_build_object("+Object.entries(buckets).map(([label,predicate])=>"'"+label+"',count(DISTINCT model_id) FILTER(WHERE "+predicate+")").join(",")+") discounts FROM uppulse_model_index.offers WHERE "+q.sql,q.params)).rows[0]?.discounts??{};
+  const p=indexWhere(this.snapshotId,f,"price");
+  const price=(await this.db.query("SELECT COALESCE(floor(min(price_cents)/100.0),0)::int min,COALESCE(ceil(max(price_cents)/100.0),0)::int max FROM uppulse_model_index.offers WHERE "+p.sql,p.params)).rows[0];
+  result.priceMin=price.min;result.priceMax=price.max;return result;
+ }
+ async getModelOptions(modelId:string,f:Filters,page:number,pageSize:number){
+  if(!/^[a-f0-9]{64}$/.test(modelId)||!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100)throw Error("MODEL_OPTIONS_SCOPE");
+  const q=indexWhere(this.snapshotId,f);q.params.push(modelId);
+  const where=q.sql+" AND model_id=$"+q.params.length;
+  const total=Number((await this.db.query("SELECT count(*)::int total FROM uppulse_model_index.offers WHERE "+where,q.params)).rows[0]?.total??0);
+  q.params.push(pageSize,(page-1)*pageSize);
+  const rows=(await this.db.query("SELECT payload FROM uppulse_model_index.offers WHERE "+where+" ORDER BY price_cents,merchant,offer_id LIMIT $"+(q.params.length-1)+" OFFSET $"+q.params.length,q.params)).rows.map(r=>this.safe(r.payload));
+  return {total,rows};
+ }
+ getProduct(id:string){return this.fallback.getProduct(id)}
+ getOffer(id:string){return this.fallback.getOffer(id)}
+ getVariantOptions(id:string){return this.fallback.getVariantOptions?.(id)??Promise.resolve([])}
+}
