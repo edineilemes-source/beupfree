@@ -93,10 +93,10 @@ export class PgCatalogSearchProjectionRepository implements CatalogSearchProject
    JOIN offers o ON o.id=c.representative_offer_id${this.sizeJoin()}
    WHERE c.product_id=$1 AND m.external_merchant_id='43984' AND m.name='Netshoes'
    AND c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.demographic_taxonomy_version=$2`,[productId,DEMOGRAPHIC_TAXONOMY_VERSION])).rows;
-  if(seed.length!==1||!/^\\d{14}$/.test(String(seed[0].gtin??"")))return [];
+  if(seed.length!==1||!/^[0-9]{14}$/.test(String(seed[0].gtin??"")))return [];
   const group=inferNetshoesSkuSize(seed[0].sku);
   if(!group)return [];
-  const rows=(await this.db.query(`SELECT c.*,o.affiliate_url,m.name merchant_name,v.merchant_product_id sku,v.gtin${this.sizeSelect()}
+  const rows=(await this.db.query(`SELECT c.*,o.affiliate_url,m.name merchant_name,v.merchant_product_id sku,v.gtin,o.current_price AS variant_price,o.in_stock AS variant_in_stock,o.is_for_sale AS variant_for_sale${this.sizeSelect()}
    FROM product_variants v JOIN offers o ON o.variant_id=v.id AND o.product_id=v.product_id AND o.provider_id=v.provider_id AND o.merchant_id=v.merchant_id
    JOIN catalog_search_products c ON c.representative_offer_id=o.id AND c.product_id=v.product_id AND c.provider_id=v.provider_id AND c.merchant_id=v.merchant_id
    JOIN commerce_merchants m ON m.id=c.merchant_id
@@ -110,9 +110,9 @@ export class PgCatalogSearchProjectionRepository implements CatalogSearchProject
   const sizes=new Set<number>(),gtins=new Set<string>();
   for(const r of rows){
    const size=inferNetshoesSkuSize(r.sku);
-   if(!size||size.group!==group.group||!/^\\d{14}$/.test(String(r.gtin??""))||gtins.has(r.gtin)||sizes.has(size.size)||
+   if(!size||size.group!==group.group||!/^[0-9]{14}$/.test(String(r.gtin??""))||gtins.has(r.gtin)||sizes.has(size.size)||
      r.product_name!==seed[0].product_name||r.brand_normalized!==seed[0].brand_normalized||
-     Number(r.current_price)<=0||!Number.isFinite(Number(r.current_price))||r.currency!=="BRL"||
+     Number(r.current_price)<=0||!Number.isFinite(Number(r.current_price))||r.currency!=="BRL"||Number(r.variant_price)!==Number(r.current_price)||r.variant_in_stock!==true||r.variant_for_sale===false||
      !Array.isArray(r.normalized_sizes)||r.normalized_sizes.length!==1||Number(r.normalized_sizes[0])!==size.size)return [];
    gtins.add(r.gtin);sizes.add(size.size);
   }
