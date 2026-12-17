@@ -24,7 +24,7 @@ async function main(){
   const memberships=new Map([...(await readVerifiedModelMemberships(awin)),...(await readVerifiedModelMemberships(net))]);
   const index=buildModelIndex(sources.flatMap(s=>s.offers),memberships);
   const indexed=new Set(index.map(r=>JSON.stringify([r.provider,r.merchantKey,r.sourceProductId])));
-  const query="SELECT cp.code provider,m.external_merchant_id merchant_key,c.product_id FROM catalog_search_products c JOIN commerce_providers cp ON cp.id=c.provider_id JOIN commerce_merchants m ON m.id=c.merchant_id AND m.provider_id=c.provider_id WHERE c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.demographic_taxonomy_version=$1 AND lower(btrim(c.brand_raw))=ANY($2::text[])";
+  const query="SELECT cp.code provider,m.external_merchant_id merchant_key,c.product_id FROM catalog_search_products c JOIN commerce_providers cp ON cp.id=c.provider_id JOIN commerce_merchants m ON m.id=c.merchant_id AND m.provider_id=c.provider_id WHERE c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.universe='SNEAKER_CONFIRMED' AND c.style NOT IN ('LIFESTYLE','SPORTSWEAR') AND c.demographic_taxonomy_version=$1 AND lower(btrim(c.brand_raw))=ANY($2::text[])";
   const expected=(await Promise.all([awin.query(query,[DEMOGRAPHIC_TAXONOMY_VERSION,SELECTED_BRAND_SOURCE_ALIASES]),net.query(query,[DEMOGRAPHIC_TAXONOMY_VERSION,SELECTED_BRAND_SOURCE_ALIASES])])).flatMap(r=>r.rows);
   const missing=expected.filter(r=>!indexed.has(JSON.stringify([r.provider,r.merchant_key,r.product_id]))).length;
   const reports=sources.map((s,i)=>{
