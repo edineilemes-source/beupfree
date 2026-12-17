@@ -1,3 +1,4 @@
+import NetshoesSizeSelector from "./NetshoesSizeSelector";
 import MasterOffers from "./MasterOffers";
 import {commercialOfferLink} from "@/lib/commercialOfferLink";
 // A Ficha Inteligente permanece no projeto, mas fica desativada na versão comercial V1.
@@ -237,6 +238,7 @@ export default function ProductCard({
           )}
         </Button>
 
+        {!demonstrative && !soldOut && skuSize!==undefined && <NetshoesSizeSelector id={id} name={name}/>}
         <p className="mt-2 text-center text-[10px] text-muted-foreground" data-testid={`text-updated-${id}`}>
           {!demonstrative && timeAgo ? `Atualizado ${timeAgo}` : ""}
         </p>
