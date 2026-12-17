@@ -1,4 +1,6 @@
 import NetshoesSizeSelector from "./NetshoesSizeSelector";
+import ModelComparison from "./ModelComparison";
+import type {CatalogModelComparison} from "@/lib/catalogFilters";
 import MasterOffers from "./MasterOffers";
 import {commercialOfferLink} from "@/lib/commercialOfferLink";
 // A Ficha Inteligente permanece no projeto, mas fica desativada na versão comercial V1.
@@ -33,6 +35,8 @@ interface ProductCardProps {
   referenceUrl?: string;
   previewTestUrl?: string;
   skuSize?: number;
+  modelComparison?:CatalogModelComparison;
+  comparisonQuery?:string;
   marketplaceName?: string;
   sellerName?: string;
   freeShipping?: boolean;
@@ -57,6 +61,8 @@ export default function ProductCard({
   referenceUrl,
   previewTestUrl,
   skuSize,
+  modelComparison,
+  comparisonQuery="",
   marketplaceName,
   sellerName,
   freeShipping,
@@ -181,6 +187,7 @@ export default function ProductCard({
           {name}
         </h3>
 
+        {modelComparison&&<p className="mt-2 text-xs font-medium text-muted-foreground">Menor preço na seleção</p>}
         <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
           <p className="text-lg font-bold" data-testid={`text-price-${id}`}>
             R$ {safePrice.toFixed(2)}
@@ -210,7 +217,7 @@ export default function ProductCard({
           </p>
         )}
 
-        {!demonstrative && SHOW_INTELLIGENT_CARD && <MasterOffers productId={id} />}
+        {!demonstrative && SHOW_INTELLIGENT_CARD && <MasterOffers productId={modelComparison?.sourceProductId??id} />}
 
         <ProductBadges badges={badges} productId={id} className="mt-2" />
 
@@ -238,7 +245,8 @@ export default function ProductCard({
           )}
         </Button>
 
-        {!demonstrative && !soldOut && skuSize!==undefined && <NetshoesSizeSelector id={id} name={name}/>}
+        {!demonstrative && !soldOut && !modelComparison && skuSize!==undefined && <NetshoesSizeSelector id={id} name={name}/>}
+        {!demonstrative&&modelComparison&&<ModelComparison comparison={modelComparison} name={name} filterQuery={comparisonQuery}/>}
         <p className="mt-2 text-center text-[10px] text-muted-foreground" data-testid={`text-updated-${id}`}>
           {!demonstrative && timeAgo ? `Atualizado ${timeAgo}` : ""}
         </p>
