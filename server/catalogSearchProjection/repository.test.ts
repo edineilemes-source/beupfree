@@ -150,3 +150,21 @@ test("production detail and click bind identifiers rather than literal parameter
  assert.ok(calls[0].sql.includes("c.product_id=$"+calls[0].params.length+" ORDER BY"));
  assert.ok(calls[1].sql.endsWith("c.representative_offer_id=$"+calls[1].params.length));
 });
+
+test("private size options preserve each variant price and reject ambiguous groups",async()=>{
+ const seed={sku:"SG4-01QW-006-39",gtin:"07908982103609",product_name:"Asics Gel Hypersonic 6",brand_normalized:"asics",merchant_id:"m",provider_id:"p"};
+ const first={...seed,product_id:"id39",normalized_sizes:[39],current_price:"427.40",variant_price:"427.40",variant_in_stock:true,currency:"BRL"};
+ const second={...first,sku:"SG4-01QW-006-40",gtin:"07908982103616",product_id:"id40",normalized_sizes:[40],current_price:"417.99",variant_price:"417.99"};
+ let rows=[second,first],calls=0;
+ const db:any={query:async(sql:string,params:unknown[])=>{
+  calls++;if(sql.includes("SELECT v.merchant_product_id"))return{rows:[seed]};
+  assert.ok(params.includes("SG4-01QW-006-%"));return{rows};
+ }};
+ const repo=new PgCatalogSearchProjectionRepository(db,false,true,true);
+ const options=await repo.getVariantOptions("id39");
+ assert.deepEqual(options.map(r=>[r.product_id,r.current_price]),[["id39","427.40"],["id40","417.99"]]);
+ for(const bad of [{...second,gtin:first.gtin},{...second,variant_price:"1"},{...second,product_name:"Different"},{...second,variant_in_stock:false}]){
+  rows=[first,bad];assert.deepEqual(await repo.getVariantOptions("id39"),[]);
+ }
+ const before=calls;assert.deepEqual(await new PgCatalogSearchProjectionRepository(db,true).getVariantOptions("id39"),[]);assert.equal(calls,before);
+});
