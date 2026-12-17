@@ -29,6 +29,14 @@ CREATE TABLE IF NOT EXISTS uppulse_price_history.observations(
 );
 CREATE INDEX IF NOT EXISTS observations_identity_time ON uppulse_price_history.observations
 (provider,merchant_key,variant_key,offer_key,observed_at DESC);
+CREATE OR REPLACE FUNCTION uppulse_price_history.immutable_observation() RETURNS trigger
+ LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'PRICE_HISTORY_IMMUTABLE'; END $;
+CREATE OR REPLACE TRIGGER immutable_batch BEFORE UPDATE OR DELETE ON uppulse_price_history.batches
+ FOR EACH ROW EXECUTE FUNCTION uppulse_price_history.immutable_observation();
+CREATE OR REPLACE TRIGGER immutable_observation BEFORE UPDATE OR DELETE ON uppulse_price_history.observations
+ FOR EACH ROW EXECUTE FUNCTION uppulse_price_history.immutable_observation();
+REVOKE ALL ON SCHEMA uppulse_price_history FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA uppulse_price_history FROM PUBLIC;
 -- The publisher owns neither schema nor tables; operator grants only SELECT, INSERT
 -- and schema USAGE; a separate read-only role serves the website.
 COMMIT;
