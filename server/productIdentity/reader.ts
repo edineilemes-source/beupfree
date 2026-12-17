@@ -51,10 +51,10 @@ export async function readMaster(db:Pick<Pool,'query'>,productId:string){
 export async function readVerifiedModelMemberships(db:Pick<Pool,"query">){
  const result=await db.query(`WITH current_members AS MATERIALIZED (
  SELECT m.master_product_id,e.product_id,e.provider_id,e.merchant_id,
-  (${currentMembership}) AS current FROM product_master_memberships m
+  (${currentMembership}) AS is_current FROM product_master_memberships m
  JOIN external_product_identities e ON e.id=m.external_product_identity_id JOIN products p ON p.id=e.product_id
  WHERE m.valid_to IS NULL
- ), complete AS (SELECT master_product_id FROM current_members GROUP BY master_product_id HAVING bool_and(current IS TRUE))
+ ), complete AS (SELECT master_product_id FROM current_members GROUP BY master_product_id HAVING bool_and(is_current IS TRUE))
  SELECT cm.product_id,cp.code provider,mer.external_merchant_id merchant_key,
  min(cm.master_product_id) id,min(mp.canonical_name) canonical_name
  FROM current_members cm JOIN complete using(master_product_id)
