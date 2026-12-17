@@ -210,3 +210,16 @@ test("first product response skips facets; facet-only response skips product lis
   await handlers.list(request(),legacy,()=>assert.fail());assert.equal(legacy.body.products.length,1);assert.ok(legacy.body.facets);
  }finally{disable()}
 });
+
+test("size choices are opt-in and retain per-variant commercial fields",async()=>{
+ enable();try{
+  const a={...row,brand_raw:"Asics",private_netshoes_preview:true,normalized_sizes:[39],current_price:"427.40",representative_offer_id:"o39"};
+  const b={...a,product_id:"p40",normalized_sizes:[40],current_price:"417.99",representative_offer_id:"o40",affiliate_url:"https://affiliate.test/40"};
+  let calls=0;const mock:any={...repo,getProduct:async()=>[a],getVariantOptions:async()=>{calls++;return[a,b]}};
+  const handlers=createOperationalPublicCatalogHandlers(()=>mock),plain=response(),detail=response();
+  await handlers.detail(request({}, {id:"p1"}),plain,()=>assert.fail());assert.equal(calls,0);
+  await handlers.detail(request({variants:"1"},{id:"p1"}),detail,()=>assert.fail());
+  assert.equal(calls,1);assert.deepEqual(detail.body.variants.map((v:any)=>[v.size,v.offer.currentPrice,v.offer.id]),[[39,"427.40","o39"],[40,"417.99","o40"]]);
+  assert.equal(detail.body.variants[1].offer.affiliateUrl,"https://affiliate.test/40");
+ }finally{disable()}
+});
