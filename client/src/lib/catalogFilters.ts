@@ -22,6 +22,7 @@ export interface CatalogBestOffer {
 export interface CatalogModelOption {
  sourceProductId:string;merchant:string;size:number|null;color:string|null;sizeOrigin?:string|null;
  offer:CatalogBestOffer;
+ history?:{windowDays:number;points:number;previousCents:number;previousAt:string;minimumCents:number;dropPercent:number|null}|null;
 }
 export interface CatalogModelComparison {
  id:string;evidence:"SOURCE_ONLY"|"REVIEWED_MODEL"|"CURRENT_MASTER";sourceProductId:string;offerCount:number;
