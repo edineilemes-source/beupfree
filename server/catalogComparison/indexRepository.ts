@@ -95,7 +95,7 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   sport.params.push(JSON.stringify(labels));
   result.activities=(await this.db.query(`SELECT l.label value,count(DISTINCT o.model_id)::int count FROM
     (SELECT model_id,unnest(activities) code FROM uppulse_model_index.offers WHERE ${sport.sql}) o
-    JOIN jsonb_to_recordset(${sport.params.length}::jsonb) l(label text,code text) USING(code) GROUP BY l.label ORDER BY count DESC,l.label`,sport.params)).rows;
+    JOIN jsonb_to_recordset($${sport.params.length}::jsonb) l(label text,code text) USING(code) GROUP BY l.label ORDER BY count DESC,l.label`,sport.params)).rows;
   const q=indexWhere(this.snapshotId,f,"discounts");
   result.discounts=(await this.db.query("SELECT jsonb_build_object("+Object.entries(buckets).map(([label,predicate])=>"'"+label+"',count(DISTINCT model_id) FILTER(WHERE "+predicate+")").join(",")+") discounts FROM uppulse_model_index.offers WHERE "+q.sql,q.params)).rows[0]?.discounts??{};
   const p=indexWhere(this.snapshotId,f,"price");
