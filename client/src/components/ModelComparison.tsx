@@ -13,6 +13,7 @@ function StorePrice({option,showVariant=true}:{option:CatalogModelOption;showVar
   </div>
   <div className="shrink-0 text-right"><p className="text-sm font-semibold tabular-nums">{money(option.offer.currentPrice)}</p>
    {Number(option.offer.discountPercent)>0&&option.offer.originalPrice&&<p className="text-[10px] text-muted-foreground"><s>{money(option.offer.originalPrice)}</s> <span className="font-semibold text-red-600">-{option.offer.discountPercent}%</span></p>}
+   {option.history&&<p className="text-[10px] text-muted-foreground">Mín. observado em {option.history.windowDays} dias: {money(String(option.history.minimumCents/100))}{option.history.dropPercent!==null&&<span className="block text-emerald-700">Queda de {option.history.dropPercent.toLocaleString("pt-BR")}% desde a observação de {new Date(option.history.previousAt).toLocaleDateString("pt-BR")}</span>}</p>}
   </div>
   <Button type="button" size="sm" variant="outline" disabled={!link} onClick={()=>{if(link)window.open(link,"_blank","noopener,noreferrer")}} className="shrink-0 px-2 text-[11px]" aria-label={"Abrir oferta de "+option.merchant}>{option.offer.previewTestUrl?"Testar":"Ir"}</Button>
  </div>;
