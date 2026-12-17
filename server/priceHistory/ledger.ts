@@ -52,7 +52,7 @@ export function historicalPrice(current:PriceObservation,observations:readonly P
  // Conflicting observations at the same instant must be reconciled rather
  // than producing an arbitrary price-drop claim.
  for(let i=1;i<points.length;i++)if(points[i].observedAt===points[i-1].observedAt&&points[i].priceCents!==points[i-1].priceCents)throw Error("PRICE_HISTORY_CONFLICT");
- const previous=points[0]??null,lowest=points.length?Math.min(now.priceCents,...points.map(p=>p.priceCents)):null;
+ const previous=points[0]??null,lowest=points.length?points.reduce((min,p)=>Math.min(min,p.priceCents),now.priceCents):null;
  const dropPercent=previous&&previous.priceCents>now.priceCents?Math.floor((previous.priceCents-now.priceCents)*10000/previous.priceCents)/100:null;
  return {previous,lowest,dropPercent};
 }
@@ -61,7 +61,7 @@ type Tx={query:(sql:string,params?:unknown[])=>Promise<{rows:any[];rowCount?:num
  * and rows atomically; conflicting replays fail. No catalog table writes. */
 export async function appendPriceBatch(tx:Tx,batch:PriceBatch){
  const checked=buildPriceBatch({manifestSha:batch.manifestSha,observedAt:batch.observedAt,rows:batch.rows});
- if(checked.batchId!==batch.batchId||checked.contentSha!==batch.contentSha)throw Error("PRICE_BATCH_HASH");
+ if(checked.batchId!==batch.batchId||checked.contentSha!==batch.contentSha||checked.rows.length!==batch.rows.length)throw Error("PRICE_BATCH_HASH");
  const receipt=await tx.query(`INSERT INTO uppulse_price_history.batches(batch_id,manifest_sha,observed_at,content_sha,row_count)
  VALUES($1,$2,$3,$4,$5) ON CONFLICT(batch_id) DO NOTHING RETURNING batch_id`,[batch.batchId,batch.manifestSha,batch.observedAt,batch.contentSha,batch.rows.length]);
  if(!receipt.rows.length){
@@ -74,6 +74,6 @@ export async function appendPriceBatch(tx:Tx,batch:PriceBatch){
  price_cents,previous_cents,advertised_discount,currency,available,observed_at,source_updated_at,size,color,price_status)
  SELECT $1,r.provider,r."merchantKey",r."variantKey",r."offerKey",r."priceCents",r."previousCents",r."advertisedDiscount",r.currency,r.available,r."observedAt",r."sourceUpdatedAt",r.size,r.color,r.status
  FROM jsonb_to_recordset($2::jsonb) AS r(provider text,"merchantKey" text,"variantKey" text,"offerKey" text,"priceCents" bigint,"previousCents" bigint,
- "advertisedDiscount" numeric,currency text,available boolean,"observedAt" timestamptz,"sourceUpdatedAt" timestamptz,size numeric,color text,status text)`,[batch.batchId,JSON.stringify(batch.rows.slice(i,i+1000))]);
+ "advertisedDiscount" numeric,currency text,available boolean,"observedAt" timestamptz,"sourceUpdatedAt" timestamptz,size numeric,color text,status text)`,[batch.batchId,JSON.stringify(checked.rows.slice(i,i+1000))]);
  return {inserted:batch.rows.length,replay:false};
 }
