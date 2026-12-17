@@ -1,3 +1,5 @@
+import {PgCatalogSearchProjectionRepository} from "../server/catalogSearchProjection/repository";
+import {checkNetshoesAccount} from "../server/integrations/rakuten/trackingAccount";
 import {readVariantEvidence} from "./catalog-variant-evidence";
 import pg from "pg";
 import {canonicalGtin} from "../server/integrations/rakuten/reconcile";
@@ -65,7 +67,26 @@ async function main(){
    }
   }
   const variantEvidence=await readVariantEvidence(current,net);
-  console.log(JSON.stringify({variantEvidence,status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
+  // Exercise the actual repository used by the detail endpoint against the
+  // operator-confirmed sample, without any external HTTP request or write.
+  const sample=(await net.query(`SELECT c.product_id,v.merchant_product_id sku,o.current_price price,o.affiliate_url
+   FROM catalog_search_products c JOIN commerce_merchants m ON m.id=c.merchant_id
+   JOIN offers o ON o.id=c.representative_offer_id
+   JOIN product_variants v ON v.id=o.variant_id AND v.product_id=c.product_id AND v.provider_id=c.provider_id AND v.merchant_id=c.merchant_id
+   WHERE m.external_merchant_id='43984' AND m.name='Netshoes'
+   AND v.merchant_product_id=ANY($1::text[]) ORDER BY v.merchant_product_id`,[Array.from({length:6},(_,i)=>"SG4-01QW-006-"+(39+i))])).rows;
+  const selector=new PgCatalogSearchProjectionRepository(net,false,true,true);
+  const started=performance.now();
+  const options=sample.length===6?await selector.getVariantOptions(sample[0].product_id):[];
+  const expected=sample.map(r=>({size:Number(r.sku.slice(-2)),price:Number(r.price)}));
+  const actual=options.map(r=>({size:Number(r.normalized_sizes[0]),price:Number(r.current_price)}));
+  const variantSelectorEvidence={
+   sampleRows:sample.length,options:options.length,
+   sizesAndPricesMatch:sample.length===6&&JSON.stringify(expected)===JSON.stringify(actual),
+   linksMatch:options.length===6&&options.every((r,i)=>r.affiliate_url===sample[i].affiliate_url&&checkNetshoesAccount(r.affiliate_url).accountMatches),
+   ms:Math.round(performance.now()-started),dbWrites:0,externalClicks:0
+  };
+  console.log(JSON.stringify({variantEvidence,variantSelectorEvidence,status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
  }finally{await Promise.all([current.end(),net.end()])}
 }
 main().catch(()=>{console.error("MASTER_REVIEW_BLOCKED");process.exitCode=1});
