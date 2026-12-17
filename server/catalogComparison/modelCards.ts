@@ -7,6 +7,7 @@ import {evaluateCommercialPrice} from "../integrations/awin/operationalCatalog";
 export type ModelOffer = V3Input & {
  provider:string; merchantKey:string; productKey:string; variantKey:string; offerKey:string; offerId?:string; productId?:string;
  gender:Gender|null; ageGroup:AgeGroup|null;
+ sourceImage?:string|null; affiliateUrl?:string|null; sourceUpdatedAt?:string|null; sizeOrigin?:string|null; audience?:string|null; colorFamilyIds?:string[]; supplierGroup?:string|null; gtin?:string|null; sku?:string|null;
  size:number|null; color:string|null;
  priceCents:number; previousCents:number|null; advertisedDiscount:number|null;
  currency:string; available:boolean;
@@ -17,10 +18,10 @@ export type ModelFilter={merchants?:string[];sizes?:number[];colors?:string[];ge
 export const offerIdentity=(o:Pick<ModelOffer,"provider"|"merchantKey"|"variantKey"|"offerKey">)=>JSON.stringify([o.provider,o.merchantKey,o.variantKey,o.offerKey]);
 const money=(n:number)=>Number.isSafeInteger(n)&&n>0&&n<=9999999999;
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
-function modelIdentity(o:ModelOffer){
+export function modelIdentity(o:ModelOffer){
  // Reviewed exact seed permits a presentation-level model comparison, NOT
  // a Master assignment or proof that two colours/SKUs are equivalent.
- const fallback={key:JSON.stringify(["source",o.provider,o.merchantKey,o.productKey,o.gender,o.ageGroup]),name:o.name,evidence:"SOURCE_ONLY" as const};
+ const fallback={key:JSON.stringify(["source",o.provider,o.merchantKey,o.supplierGroup??o.productKey,o.gender,o.ageGroup]),name:o.name,evidence:"SOURCE_ONLY" as const};
  if(!o.gender)return fallback;
  const reviewed=discoverV3(o);
  if(reviewed.proposalKind==="REVIEWED_SEED"&&reviewed.reviewedModel&&reviewed.brand){
