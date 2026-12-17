@@ -1,3 +1,4 @@
+import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../shared/demographicTaxonomy";
 import {PgCatalogSearchProjectionRepository} from "../server/catalogSearchProjection/repository";
 import {checkNetshoesAccount} from "../server/integrations/rakuten/trackingAccount";
 import {readVariantEvidence} from "./catalog-variant-evidence";
@@ -86,7 +87,18 @@ async function main(){
    linksMatch:options.length===6&&options.every((r,i)=>r.affiliate_url===sample[i].affiliate_url&&checkNetshoesAccount(r.affiliate_url).accountMatches),
    ms:Math.round(performance.now()-started),dbWrites:0,externalClicks:0
   };
-  console.log(JSON.stringify({variantEvidence,variantSelectorEvidence,status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
+  // Actual PostgreSQL reproduction of the four selected UI filters.
+  const filter={externalMerchantId:"43984",merchants:["Netshoes"],selectedBrandsOnly:true,brands:["Nike"],genders:["FEMININO" as const],demographicVersion:DEMOGRAPHIC_TAXONOMY_VERSION,available:true,sizes:[37]};
+  const filterStart=performance.now();
+  const filtered=await selector.listProducts({...filter,page:1,pageSize:21,sort:"discount-desc"});
+  const filteredTotal=await selector.countProducts(filter);
+  const filteredFacets=await selector.getFacets(filter);
+  const sizes=Array.isArray(filteredFacets.sizes)?filteredFacets.sizes as {value:string;count:number}[]:[];
+  const size37=sizes.find(x=>Number(x.value)===37)?.count??0;
+  const allRowsMatch=filtered.every(r=>r.merchant_name==="Netshoes"&&r.gender_normalized==="FEMININO"&&findSelectedBrandFromField(String(r.brand_raw))?.canonical==="Nike"&&Array.isArray(r.normalized_sizes)&&r.normalized_sizes.some(x=>Number(x)===37));
+  const sizeFilterEvidence={total:filteredTotal,firstPage:filtered.length,facet37:size37,allRowsMatch,ms:Math.round(performance.now()-filterStart),dbWrites:0};
+  if(!allRowsMatch||filtered.length!==Math.min(21,filteredTotal)||size37!==filteredTotal)throw Error("NETSHOES_SIZE_FILTER_MISMATCH");
+  console.log(JSON.stringify({variantEvidence,variantSelectorEvidence,sizeFilterEvidence,status:"MASTER_REVIEW_READY",netshoesWithSuggestions:rows.length,pairs,missing,conflict,modelReview,currentMasterReview,referenceNotFound,referenceScopeMismatch,referenceAmbiguous,referenceWithoutProjection,referenceIneligible,referenceInactive,inactiveCorroborated,activeCorroborated,identifierConflict,brandConflict,modelConflict,masterWrites:0,published:0,variantEquivalenceVerified:0}));
  }finally{await Promise.all([current.end(),net.end()])}
 }
 main().catch(()=>{console.error("MASTER_REVIEW_BLOCKED");process.exitCode=1});
