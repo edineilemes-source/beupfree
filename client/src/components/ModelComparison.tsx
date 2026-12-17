@@ -35,7 +35,7 @@ export default function ModelComparison({comparison,name,filterQuery}:{compariso
   <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[85dvh] max-w-xl overflow-y-auto">
    <DialogHeader><DialogTitle>{name}</DialogTitle><DialogDescription>Preços das ofertas que correspondem aos filtros selecionados. Confira cor e numeração antes de comprar.</DialogDescription></DialogHeader>
    {result.isPending&&<p role="status">Carregando ofertas…</p>}
-   {result.isError&&<p role="alert">Não foi possível carregar. <Button variant="link" onClick={()=>result.refetch()}>Tentar novamente</Button></p>}
+   {result.isError&&<p role="alert">Não foi possível carregar. <Button variant="ghost" onClick={()=>result.refetch()}>Tentar novamente</Button></p>}
    {result.data&&<><p className="text-xs text-muted-foreground">{result.data.total} opções</p>{result.data.options.map(o=><StorePrice key={o.merchant+":"+o.offer.id+":"+o.sourceProductId} option={o}/>)}
     <div className="flex items-center justify-between gap-2"><Button variant="outline" size="sm" disabled={page===1} onClick={()=>setPage(p=>p-1)}>Anterior</Button><span className="text-xs">Página {page}</span><Button variant="outline" size="sm" disabled={page*result.data.pageSize>=result.data.total} onClick={()=>setPage(p=>p+1)}>Próxima</Button></div>
    </>}
