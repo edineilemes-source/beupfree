@@ -7,11 +7,12 @@ type Queryable={query:(sql:string,params?:any[])=>Promise<{rows:any[]}>};
 // Never use the projection's representative price/union of sizes for a
 // selected variant. Join the precise offer and variant in the same scope.
 export const VARIANT_PRICE_SOURCE_SQL=`SELECT c.product_id,c.product_name,c.brand_raw,c.audience_normalized,
- c.gender_normalized,c.age_group_normalized,c.universe,c.style,c.activities,
+ c.gender_normalized,c.age_group_normalized,c.universe,c.style,c.activities,c.primary_image_url,
+  (SELECT i.url FROM product_images i WHERE i.product_id=c.product_id AND i.provider_id=c.provider_id AND i.variant_id=v.id ORDER BY i.is_primary DESC NULLS LAST,i.sort_order,i.id LIMIT 1) variant_image,
  cp.code provider,m.external_merchant_id merchant_key,m.name merchant,
  v.external_variant_key variant_key,v.merchant_product_id sku,v.gtin,v.size,v.colour,
  o.id offer_id,o.external_offer_key offer_key,o.currency,o.current_price,o.original_price,o.savings_percent,
- o.in_stock,o.is_for_sale,o.last_seen_at
+ o.in_stock,o.is_for_sale,o.last_seen_at,o.affiliate_url
  FROM catalog_search_products c
  JOIN commerce_providers cp ON cp.id=c.provider_id
  JOIN commerce_merchants m ON m.id=c.merchant_id AND m.provider_id=c.provider_id
@@ -39,7 +40,7 @@ function parseRow(r:any,observedAt:string){
   advertisedDiscount:price.status==="PROMOTION_CONFIRMED"?price.discountPercent:null,available:r.in_stock===true&&r.is_for_sale!==false,
   size,color:color.raw};
  const observation=normalizeObservation({...base,observedAt,sourceUpdatedAt});
- const offer:ModelOffer={...base,productKey:r.product_id,productId:r.product_id,offerId:r.offer_id,name:r.product_name,brand:r.brand_raw,merchant:r.merchant,
+ const offer:ModelOffer={...base,sourceImage:r.variant_image??r.primary_image_url??null,affiliateUrl:r.affiliate_url??null,sourceUpdatedAt,sizeOrigin:size!==null&&rawSize.normalized===null?"NETSHOES_SKU_INFERRED":null,audience:r.audience_normalized??null,colorFamilyIds:color.taxonomy.projectionEligible?color.taxonomy.colorFamilyIds:[],sku:r.sku??null,gtin:r.gtin??null,productKey:r.product_id,productId:r.product_id,offerId:r.offer_id,name:r.product_name,brand:r.brand_raw,merchant:r.merchant,
   gender:r.gender_normalized as Gender|null,ageGroup:r.age_group_normalized as AgeGroup|null,
   universe:r.universe,style:r.style,activities:r.activities??[],sizes:size===null?[]:[String(size)],colors:color.normalized??[]};
  return {offer,observation};
