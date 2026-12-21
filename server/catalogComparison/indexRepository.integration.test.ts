@@ -20,8 +20,11 @@ test("PostgreSQL 17 disposable model index: real aggregation, facet counts, hist
   const info=(await db.query("SELECT current_database() db,current_setting('server_version_num')::int/10000 v")).rows[0];assert.deepEqual(info,{db:"uppulse_model_fixture",v:17});
   await db.query(readFileSync("scripts/sql/uppulse-price-history.sql","utf8"));
   await db.query(readFileSync("scripts/sql/uppulse-model-index.sql","utf8"));
+  // Exercise actual least-privilege grants, not just postgres-superuser writes.
+  await db.query("CREATE ROLE model_fixture_writer NOLOGIN NOSUPERUSER; CREATE ROLE model_fixture_reader NOLOGIN NOSUPERUSER; GRANT USAGE ON SCHEMA uppulse_price_history,uppulse_model_index TO model_fixture_writer,model_fixture_reader; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA uppulse_price_history,uppulse_model_index TO model_fixture_writer; GRANT UPDATE ON uppulse_model_index.active TO model_fixture_writer; GRANT SELECT ON ALL TABLES IN SCHEMA uppulse_price_history,uppulse_model_index TO model_fixture_reader;");
   const client=await db.connect();let snap;
   try{
+   await client.query("SET ROLE model_fixture_writer");
    await client.query("BEGIN");
    const prior=buildPriceBatch({manifestSha:"a".repeat(64),observedAt:old,rows:[observation(base,old,34990)]});
    const current=buildPriceBatch({manifestSha:"b".repeat(64),observedAt:now,rows:[base,dafiti,size38,other].map(o=>observation(o,now))});
@@ -31,7 +34,11 @@ test("PostgreSQL 17 disposable model index: real aggregation, facet counts, hist
    snap=await persistModelIndex(client,"c".repeat(40),now,buildModelIndex([base,dafiti,size38,other],new Map()));
    assert.equal(snap.models,2);assert.equal(snap.offers,4);
    await client.query("COMMIT");
-  }catch(e){await client.query("ROLLBACK");throw e}finally{client.release()}
+   await assert.rejects(client.query("UPDATE uppulse_price_history.observations SET price_cents=1"),/permission denied/);
+   await client.query("SET ROLE model_fixture_reader");
+   assert.equal((await client.query("SELECT count(*)::int n FROM uppulse_model_index.offers")).rows[0].n,4);
+   await assert.rejects(client.query("DELETE FROM uppulse_model_index.active"),/permission denied/);
+  }catch(e){await client.query("ROLLBACK");throw e}finally{await client.query("RESET ROLE");client.release()}
   const fallback={listProducts:async()=>[],countProducts:async()=>0,getFacets:async()=>({}),getProduct:async()=>[],getOffer:async()=>null};
   const repo=new PgModelIndexRepository(db,snap.snapshotId,fallback,false);
   const cards=await repo.listProducts({page:1,pageSize:21,sort:"discount-desc",genders:["FEMININO"],sizes:[37],search:"Nike Revolution"});
