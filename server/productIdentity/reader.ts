@@ -48,7 +48,7 @@ export async function readMaster(db:Pick<Pool,'query'>,productId:string){
 
 /** Validate complete current membership groups once for the offline model index,
  * using the same revision and variant checks as the existing reader. */
-export async function readVerifiedModelMemberships(db:Pick<Pool,"query">){
+export async function readVerifiedModelMemberships(db:Pick<Pool,"query">,provider:"awin"|"rakuten"|null=null){
  const result=await db.query(`WITH current_members AS MATERIALIZED (
  SELECT m.master_product_id,e.product_id,e.provider_id,e.merchant_id,
   (${currentMembership}) AS is_current FROM product_master_memberships m
@@ -60,6 +60,7 @@ export async function readVerifiedModelMemberships(db:Pick<Pool,"query">){
  FROM current_members cm JOIN complete using(master_product_id)
  JOIN master_products mp ON mp.id=cm.master_product_id
  JOIN commerce_providers cp ON cp.id=cm.provider_id JOIN commerce_merchants mer ON mer.id=cm.merchant_id AND mer.provider_id=cm.provider_id
- GROUP BY cm.product_id,cp.code,mer.external_merchant_id HAVING count(DISTINCT cm.master_product_id)=1 AND min(mp.canonical_name) IS NOT NULL`);
+ WHERE ($1::text IS NULL OR cp.code=$1)
+ GROUP BY cm.product_id,cp.code,mer.external_merchant_id HAVING count(DISTINCT cm.master_product_id)=1 AND min(mp.canonical_name) IS NOT NULL`,[provider]);
  return new Map<string,{id:string;canonicalName:string}>(result.rows.map(r=>[JSON.stringify([r.provider,r.merchant_key,r.product_id]),{id:r.id,canonicalName:r.canonical_name}]));
 }
