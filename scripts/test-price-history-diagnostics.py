@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Restricted capture diagnostic protocol: no SQL, paths, data or credentials."""
-import json, os, pathlib, runpy, tempfile, unittest
+import json, os, pathlib, runpy, subprocess, tempfile, unittest
 from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parent
 class DiagnosticTests(unittest.TestCase):
@@ -29,6 +29,13 @@ class DiagnosticTests(unittest.TestCase):
   blocked=self.provision["failure"](RuntimeError("PRICE_HISTORY_DISK_RESERVE"))
   self.assertEqual(blocked["code"],"PRICE_HISTORY_DISK_RESERVE")
   self.assertEqual(self.provision["failure"](RuntimeError("example-token"))["code"],"UNCLASSIFIED")
+ def test_multistore_node_arguments(self):
+  query="-- a comment\nSELECT 1"
+  snapshot="a"*64
+  args=self.bridge["multistore_node_argv"]("console.log(JSON.stringify(process.argv.slice(1)))",query,snapshot,0)
+  actual=json.loads(subprocess.check_output(args,text=True,timeout=10))
+  self.assertEqual(actual,[query,snapshot,"0","8"])
+  self.assertTrue((ROOT/"sql"/"uppulse-model-multistore.sql").read_text().startswith("WITH "))
  def test_multistore_scope_and_report(self):
   parse=self.bridge["parse"];safe=self.bridge["safe_multistore"]
   self.assertEqual(parse("AUDITAR_CARDS_MULTILOJA",'{"offset":0}'),{"offset":0})
