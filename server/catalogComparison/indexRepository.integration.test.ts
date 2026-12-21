@@ -95,3 +95,31 @@ test("private capture reads only the authoritative provider memberships; suggest
   assert.equal((await readVerifiedModelMemberships(client)).size,2);
  }finally{client.release();await db.end()}
 });
+
+test("same price across 30 colours has one store-price group; different prices and exact variant links remain selectable",async()=>{
+ const url=new URL(process.env.MODEL_INDEX_FIXTURE_URL??"");
+ assert.equal(url.hostname,"127.0.0.1");assert.equal(url.pathname,"/uppulse_model_fixture");assert.equal(url.username,"postgres");
+ const db=new pg.Pool({connectionString:url.href,max:1});const client=await db.connect();
+ const base:ModelOffer={provider:"awin",merchantKey:"17697",merchant:"Dafiti",productKey:"v0",productId:"v0",offerId:"offer0",variantKey:"v0",offerKey:"offer0",name:"Tênis Asics Novablast 5 TR Feminino",brand:"Asics",gender:"FEMININO",ageGroup:"ADULTO",universe:"SNEAKER_CONFIRMED",style:"PERFORMANCE",activities:["RUNNING"],size:37,sizes:["37"],color:"Bege",colors:["Bege"],colorFamilyIds:["bege"],priceCents:79990,previousCents:null,advertisedDiscount:null,currency:"BRL",available:true};
+ const offers=Array.from({length:30},(_,i)=>({...base,productId:"p"+i,productKey:"p"+i,offerId:"offer"+i,offerKey:"offer"+i,variantKey:"v"+i,color:"Cor "+i,size:i===0?36:37,sizes:[i===0?"36":"37"],affiliateUrl:"https://example.com/variant/"+i}));
+ offers.push({...base,productKey:"another",productId:"another",variantKey:"another",offerKey:"another",offerId:"another",color:"Preto",priceCents:89990,affiliateUrl:"https://example.com/variant/another"});
+ offers.push({...base,merchant:"Fut Fanatics",merchantKey:"another",productKey:"fan",productId:"fan",variantKey:"fan",offerKey:"fan",offerId:"fan",color:"Azul",affiliateUrl:"https://example.com/variant/fan"});
+ try{
+  await client.query("BEGIN");await client.query("SET LOCAL ROLE model_fixture_writer");
+  const snap=await persistModelIndex(client,"d".repeat(40),"2026-12-21T12:00:00.000Z",buildModelIndex(offers,new Map()));
+  assert.equal(snap.models,1);assert.equal(snap.offers,32);
+  const fallback={listProducts:async()=>[],countProducts:async()=>0,getFacets:async()=>({}),getProduct:async()=>[],getOffer:async()=>null};
+  const repo=new PgModelIndexRepository(client,snap.snapshotId,fallback,false);
+  const cards=await repo.listProducts({page:1,pageSize:21,sort:"price-asc"});assert.equal(cards.length,1);
+  assert.equal(cards[0].model_stores.length,2);const dafiti=cards[0].model_stores.find((r:any)=>r.merchant_name==="Dafiti");
+  assert.equal(dafiti.price_group_count,2);assert.equal(dafiti.price_group_variants.length,30);
+  const id=cards[0].model_id;const page=await repo.getModelPriceGroups(id,{},1,1);
+  assert.equal(page.total,3);assert.equal(page.rows[0].merchant,"Dafiti");assert.equal(page.rows[0].offers,30);
+  assert.equal(page.rows[0].variants.length,30);assert.deepEqual(page.rows[0].variants.find((r:any)=>r.color==="Cor 0").sizes,[36]);
+  const second=await repo.getModelPriceGroups(id,{},2,1);assert.equal(second.rows[0].merchant,"Fut Fanatics");
+  const filtered=await repo.getModelPriceGroups(id,{sizes:[36]},1,20);assert.equal(filtered.total,1);assert.equal(filtered.rows[0].offers,1);
+  const exact=await repo.getModelOptions(id,{sizes:[36]},1,50,{merchant:"Dafiti",priceCents:79990});
+  assert.equal(exact.total,1);assert.equal(exact.rows[0].affiliate_url,"https://example.com/variant/0");
+  const wrong=await repo.getModelOptions(id,{sizes:[36]},1,50,{merchant:"Dafiti",priceCents:89990});assert.equal(wrong.total,0);
+ }finally{await client.query("ROLLBACK");client.release();await db.end()}
+});
