@@ -29,4 +29,14 @@ class DiagnosticTests(unittest.TestCase):
   blocked=self.provision["failure"](RuntimeError("PRICE_HISTORY_DISK_RESERVE"))
   self.assertEqual(blocked["code"],"PRICE_HISTORY_DISK_RESERVE")
   self.assertEqual(self.provision["failure"](RuntimeError("example-token"))["code"],"UNCLASSIFIED")
+ def test_multistore_scope_and_report(self):
+  parse=self.bridge["parse"];safe=self.bridge["safe_multistore"]
+  self.assertEqual(parse("AUDITAR_CARDS_MULTILOJA",'{"offset":0}'),{"offset":0})
+  for payload in ['{"offset":-1}','{"offset":true}','{"offset":0,"sql":"SELECT 1"}','{}']:
+   with self.assertRaises(ValueError):parse("AUDITAR_CARDS_MULTILOJA",payload)
+  row={"name":"Nike Revolution 8 Feminino","offers":4,"stores":[["Netshoes",24990],["Dafiti BR",29990]],"size":37,"sizeStores":[["Netshoes",24990],["Dafiti BR",29990]]}
+  data={"total":1,"rows":[row]}
+  self.assertEqual(safe(data,0),data)
+  for bad in [dict(row,name="https://bad"),dict(row,stores=[["Netshoes",24990]]),dict(row,sizeStores=[["Other",1000],["Dafiti BR",29990]]),dict(row,sizeStores=[["Netshoes",1000],["Dafiti BR",29990]])]:
+   with self.assertRaises(RuntimeError):safe({"total":1,"rows":[bad]},0)
 if __name__=="__main__":unittest.main()
