@@ -72,9 +72,13 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
  page AS MATERIALIZED (SELECT *,row_number() over(ORDER BY ${sort},model_id) position FROM groups ORDER BY ${sort},model_id LIMIT $${q.params.length-1} OFFSET $${q.params.length}),
  cheapest AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM matched m JOIN page p USING(model_id) ORDER BY m.model_id,m.price_cents,m.offer_id),
  stores AS (SELECT DISTINCT ON (m.model_id,m.merchant) m.model_id,m.merchant,m.price_cents,m.offer_id,m.payload FROM matched m JOIN page p USING(model_id) ORDER BY m.model_id,m.merchant,m.price_cents,m.offer_id),
+ store_counts AS (SELECT m.model_id,m.merchant,count(DISTINCT m.price_cents)::int price_count,count(*)::int offer_count FROM matched m JOIN page p USING(model_id) GROUP BY m.model_id,m.merchant),
+ low_colors AS (SELECT m.model_id,m.merchant,NULLIF(btrim(m.payload->>'color'),'') color,array_agg(DISTINCT m.size ORDER BY m.size) FILTER(WHERE m.size IS NOT NULL) sizes,bool_or(m.size IS NULL) unknown_size,count(*)::int offers
+ FROM matched m JOIN stores s ON s.model_id=m.model_id AND s.merchant=m.merchant AND s.price_cents=m.price_cents GROUP BY m.model_id,m.merchant,NULLIF(btrim(m.payload->>'color'),''))
+ , low_summary AS (SELECT model_id,merchant,jsonb_agg(jsonb_build_object('color',color,'sizes',COALESCE(to_jsonb(sizes),'[]'::jsonb),'unknownSize',unknown_size,'offers',offers) ORDER BY color NULLS LAST) variants FROM low_colors GROUP BY model_id,merchant),
  promotions AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM matched m JOIN page p USING(model_id) WHERE m.discount IS NOT NULL ORDER BY m.model_id,m.discount DESC,m.price_cents,m.offer_id)
  SELECT p.model_id,p.offer_count,c.payload,pr.payload promotion,
- COALESCE((SELECT jsonb_agg(s.payload ORDER BY s.price_cents,s.merchant,s.offer_id) FROM stores s WHERE s.model_id=p.model_id),'[]'::jsonb) stores
+ COALESCE((SELECT jsonb_agg(s.payload||jsonb_build_object('price_group_count',sc.price_count,'store_offer_count',sc.offer_count,'price_group_variants',ls.variants) ORDER BY s.price_cents,s.merchant,s.offer_id) FROM stores s JOIN store_counts sc USING(model_id,merchant) JOIN low_summary ls USING(model_id,merchant) WHERE s.model_id=p.model_id),'[]'::jsonb) stores
  FROM page p JOIN cheapest c USING(model_id) LEFT JOIN promotions pr USING(model_id) ORDER BY p.position`,q.params);
   await this.attachHistory(result.rows.flatMap(r=>r.stores));
   return result.rows.map(r=>({...this.safe(r.payload),model_id:r.model_id,model_offer_count:r.offer_count,model_stores:r.stores.map((s:Row)=>this.safe(s)),model_promotion:r.promotion?this.safe(r.promotion):null}));
@@ -102,15 +106,32 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   const price=(await this.db.query("SELECT COALESCE(floor(min(price_cents)/100.0),0)::int min,COALESCE(ceil(max(price_cents)/100.0),0)::int max FROM uppulse_model_index.offers WHERE "+p.sql,p.params)).rows[0];
   result.priceMin=price.min;result.priceMax=price.max;return result;
  }
- async getModelOptions(modelId:string,f:Filters,page:number,pageSize:number){
+ async getModelOptions(modelId:string,f:Filters,page:number,pageSize:number,group?:{merchant:string;priceCents:number}){
   if(!/^[a-f0-9]{64}$/.test(modelId)||!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>100)throw Error("MODEL_OPTIONS_SCOPE");
   const q=indexWhere(this.snapshotId,f);q.params.push(modelId);
-  const where=q.sql+" AND model_id=$"+q.params.length;
+  let where=q.sql+" AND model_id=$"+q.params.length;
+  if(group){if(!group.merchant||group.merchant.length>150||!Number.isSafeInteger(group.priceCents)||group.priceCents<1)throw Error("MODEL_PRICE_GROUP_SCOPE");q.params.push(group.merchant,group.priceCents);where+=" AND merchant=$"+(q.params.length-1)+" AND price_cents=$"+q.params.length;}
   const total=Number((await this.db.query("SELECT count(*)::int total FROM uppulse_model_index.offers WHERE "+where,q.params)).rows[0]?.total??0);
   q.params.push(pageSize,(page-1)*pageSize);
   const rows=(await this.db.query("SELECT payload FROM uppulse_model_index.offers WHERE "+where+" ORDER BY price_cents,merchant,offer_id LIMIT $"+(q.params.length-1)+" OFFSET $"+q.params.length,q.params)).rows.map(r=>r.payload as Row);
   await this.attachHistory(rows);
   return {total,rows:rows.map(r=>this.safe(r))};
+ }
+ async getModelPriceGroups(modelId:string,f:Filters,page:number,pageSize:number){
+  if(!/^[a-f0-9]{64}$/.test(modelId)||!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>50)throw Error("MODEL_PRICE_GROUP_SCOPE");
+  const q=indexWhere(this.snapshotId,f);q.params.push(modelId);
+  const where=q.sql+" AND model_id=$"+q.params.length;
+  const total=Number((await this.db.query("SELECT count(*)::int total FROM (SELECT merchant,price_cents FROM uppulse_model_index.offers WHERE "+where+" GROUP BY merchant,price_cents) groups",q.params)).rows[0]?.total??0);
+  q.params.push(pageSize,(page-1)*pageSize);
+  const rows=(await this.db.query(`WITH matched AS MATERIALIZED (SELECT * FROM uppulse_model_index.offers WHERE ${where}),
+   groups AS (SELECT merchant,price_cents,count(*)::int offers FROM matched GROUP BY merchant,price_cents),
+   page AS MATERIALIZED (SELECT * FROM groups ORDER BY price_cents,merchant LIMIT ${q.params.length-1} OFFSET ${q.params.length}),
+   colors AS (SELECT m.merchant,m.price_cents,NULLIF(btrim(m.payload->>'color'),'') color,array_agg(DISTINCT m.size ORDER BY m.size) FILTER(WHERE m.size IS NOT NULL) sizes,bool_or(m.size IS NULL) unknown_size,count(*)::int offers
+    FROM matched m JOIN page p USING(merchant,price_cents) GROUP BY m.merchant,m.price_cents,NULLIF(btrim(m.payload->>'color'),''))
+   SELECT p.merchant,p.price_cents::text price_cents,p.offers,
+    (SELECT jsonb_agg(jsonb_build_object('color',c.color,'sizes',COALESCE(to_jsonb(c.sizes),'[]'::jsonb),'unknownSize',c.unknown_size,'offers',c.offers) ORDER BY c.color NULLS LAST) FROM colors c WHERE c.merchant=p.merchant AND c.price_cents=p.price_cents) variants
+   FROM page p ORDER BY p.price_cents,p.merchant`,q.params)).rows;
+  return {total,rows};
  }
  async getProduct(id:string){if(!/^[a-f0-9]{64}$/.test(id))return this.fallback.getProduct(id);return (await this.getModelOptions(id,{},1,100)).rows}
  getOffer(id:string){return this.fallback.getOffer(id)}
