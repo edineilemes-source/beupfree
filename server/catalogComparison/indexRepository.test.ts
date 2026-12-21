@@ -55,7 +55,7 @@ test("conservative source model and cross-store GTIN evidence; versions and unkn
  const a=make(d,"a",base+" - Preto"),b=make(d,"b",base+" - Rosa");
  a.color="Preto";a.colors=["Preto"];a.colorFamilyIds=["preto"];
  b.color="Rosa";b.colors=["Rosa"];b.colorFamilyIds=["rosa"];
- const other=make(n,"other",base+" - Preto");other.colorFamilyIds=["preto"];
+ const other=make(n,"other","Nike Pegasus 41 Feminino Preto");other.colorFamilyIds=["preto"];
  let rows=buildModelIndex([a,b,other],new Map());
  assert.equal(rows[0].modelId,rows[1].modelId);assert.equal(rows[0].payload.model_evidence,"SOURCE_MODEL");
  assert.notEqual(rows[0].modelId,rows[2].modelId);
