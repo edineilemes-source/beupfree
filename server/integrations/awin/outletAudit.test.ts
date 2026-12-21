@@ -45,3 +45,12 @@ test("relatório preserva multivariante e produto fora do Outlet", () => {
   assert.equal(report.publicationReadiness.variants, 2); assert.equal(report.publicationReadiness.offers, 2);
   assert.equal(report.multivariant.differentPricesAcrossVariants, 1);
 });
+
+// Only real opening tags containing a valid :product object are evidence; ignore raw script and comments.
+test("parser de HTML decodifica atributos e não confunde texto com produto", () => {
+  const raw=JSON.stringify({id:"valid-1",name:"Tênis A & B",url:"/tenis-a-b",prices:{data:{currency:"BRL",price:99,price_sale:150}}});
+  const encoded=raw.replace(/&/g,"&amp;").replace(/"/g,"&quot;");
+  const invalid="<div :product='null'></div><div :product='[]'></div><div :product='invalid'></div>";
+  const result=parseLauriOutletHtml("<!-- <div :product='"+encoded.replace("valid-1","comment-1")+"'></div> --><script>const html=\"<div :product='"+encoded.replace("valid-1","script-1")+"'></div>\";</script>"+invalid+"<div :product='"+encoded+"'></div>");
+  assert.equal(result.length,1);assert.equal(result[0].productName,"Tênis A & B");assert.equal(result[0].currentPrice,99);
+});
