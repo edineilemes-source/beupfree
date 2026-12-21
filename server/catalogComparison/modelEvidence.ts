@@ -11,14 +11,16 @@ export function strictModelTitle(o:ModelOffer,brand:string){
  if(!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||!["PERFORMANCE","HYBRID"].includes(o.style))return null;
  const b=fold(brand),brandRx=escape(b);
  let name=fold(o.name);
- const prefix=new RegExp("^tenis(?: de (?:corrida|treino|basquete|tenis|volei|trilha))? "+brandRx+" +");
+ const prefix=new RegExp("^(?:tenis(?: de (?:corrida|treino|basquete|tenis|volei|trilha))? )?"+brandRx+" +");
  if(!prefix.test(name))return null;
  name=name.replace(prefix,"").replace(new RegExp(" +[-–—] +"+brandRx+"$"),"");
  const color=o.color&&o.colorFamilyIds?.length?fold(o.color):"";
- // A colour is removable only as an explicit delimiter-separated, confirmed field.
- if(color)name=name.replace(new RegExp(" +[-–—] +"+escape(color)+"$"),"");
- if(o.size!==null)name=name.replace(new RegExp(" +(?:n[º°o]|tamanho|tam\\.?) *"+escape(String(o.size))+"(?: br)?$"),"");
  const gender=fold(o.gender),age=fold(o.ageGroup);
+ // A colour is removable only as an explicit delimiter-separated, confirmed field.
+ if(color){name=name.replace(new RegExp(" +[-–—] +"+escape(color)+"$"),"");
+  name=name.replace(new RegExp("("+gender+"(?: +"+age+")?) +"+escape(color)+"$"),"$1");
+ }
+ if(o.size!==null)name=name.replace(new RegExp(" +(?:n[º°o]|tamanho|tam\\.?) *"+escape(String(o.size))+"(?: br)?$"),"");
  name=name.replace(new RegExp(" +"+gender+"(?: +"+age+")?$"),"").replace(new RegExp(" +"+age+"(?: +"+gender+")?$"),"").trim();
  if(name.length<4||name.length>80||!/^[a-z0-9][a-z0-9 .-]*$/.test(name)||!/\d/.test(name)||!/\b[a-z]{3,}\b/.test(name))return null;
  // Reject generic/ad copy and any remaining demographic/color label that could
@@ -55,7 +57,7 @@ export function assignEvidenceModels(inputs:Input[]){
   const key=candidates.get(rows[0]);if(!key||rows.some(r=>candidates.get(r)!==key))continue;
   if(new Set(rows.map(r=>r.offer.merchant)).size<2||new Set(rows.map(r=>source(r.offer))).size<2)continue;
   const sizes=new Set(rows.flatMap(r=>r.offer.size===null?[]:[r.offer.size]));
-  const colors=rows.map(r=>r.offer.colorFamilyIds??[]).filter(c=>c.length);
+  const colors=[...new Map(rows.map(r=>r.offer.colorFamilyIds??[]).filter(c=>c.length).map(c=>[JSON.stringify([...c].sort()),c])).values()];
   if(sizes.size>1||colors.some(a=>colors.some(b=>!a.some(c=>b.includes(c)))))continue;
   corroborated.add(key);
  }
