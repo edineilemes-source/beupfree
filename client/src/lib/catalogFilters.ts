@@ -19,13 +19,16 @@ export interface CatalogBestOffer {
   demonstrative?: boolean;
 }
 
+export interface CatalogPriceVariantSummary {color:string|null;sizes:number[];unknownSize:boolean;offers:number}
+export interface CatalogModelPriceGroup {merchant:string;priceCents:number;offerCount:number;variants:CatalogPriceVariantSummary[]}
 export interface CatalogModelOption {
  sourceProductId:string;merchant:string;size:number|null;color:string|null;sizeOrigin?:string|null;
  offer:CatalogBestOffer;
+ priceGroupCount?:number|null;storeOfferCount?:number|null;priceGroupVariants?:CatalogPriceVariantSummary[]|null;
  history?:{windowDays:number;points:number;previousCents:number;previousAt:string;minimumCents:number;dropPercent:number|null}|null;
 }
 export interface CatalogModelComparison {
- id:string;evidence:"SOURCE_ONLY"|"REVIEWED_MODEL"|"CURRENT_MASTER";sourceProductId:string;offerCount:number;
+ id:string;evidence:"SOURCE_ONLY"|"REVIEWED_MODEL"|"CURRENT_MASTER"|"SOURCE_MODEL"|"CORROBORATED_MODEL";sourceProductId:string;offerCount:number;
  stores:CatalogModelOption[];bestPromotion:CatalogModelOption|null;
 }
 export interface CatalogProduct {
