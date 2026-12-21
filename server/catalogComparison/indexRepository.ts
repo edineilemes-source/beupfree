@@ -125,7 +125,7 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   q.params.push(pageSize,(page-1)*pageSize);
   const rows=(await this.db.query(`WITH matched AS MATERIALIZED (SELECT * FROM uppulse_model_index.offers WHERE ${where}),
    groups AS (SELECT merchant,price_cents,count(*)::int offers FROM matched GROUP BY merchant,price_cents),
-   page AS MATERIALIZED (SELECT * FROM groups ORDER BY price_cents,merchant LIMIT ${q.params.length-1} OFFSET ${q.params.length}),
+   page AS MATERIALIZED (SELECT * FROM groups ORDER BY price_cents,merchant LIMIT $${q.params.length-1} OFFSET $${q.params.length}),
    colors AS (SELECT m.merchant,m.price_cents,NULLIF(btrim(m.payload->>'color'),'') color,array_agg(DISTINCT m.size ORDER BY m.size) FILTER(WHERE m.size IS NOT NULL) sizes,bool_or(m.size IS NULL) unknown_size,count(*)::int offers
     FROM matched m JOIN page p USING(merchant,price_cents) GROUP BY m.merchant,m.price_cents,NULLIF(btrim(m.payload->>'color'),''))
    SELECT p.merchant,p.price_cents::text price_cents,p.offers,
