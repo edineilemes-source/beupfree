@@ -18,7 +18,8 @@ export type ModelFilter={merchants?:string[];sizes?:number[];colors?:string[];ge
 export const offerIdentity=(o:Pick<ModelOffer,"provider"|"merchantKey"|"variantKey"|"offerKey">)=>JSON.stringify([o.provider,o.merchantKey,o.variantKey,o.offerKey]);
 const money=(n:number)=>Number.isSafeInteger(n)&&n>0&&n<=9999999999;
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
-export function modelIdentity(o:ModelOffer){
+export type ModelIdentity={key:string;name:string;evidence:"SOURCE_ONLY"|"REVIEWED_MODEL"|"CURRENT_MASTER"|"SOURCE_MODEL"|"CORROBORATED_MODEL"};
+export function modelIdentity(o:ModelOffer):ModelIdentity{
  // Reviewed exact seed permits a presentation-level model comparison, NOT
  // a Master assignment or proof that two colours/SKUs are equivalent.
  const fallback={key:JSON.stringify(["source",o.provider,o.merchantKey,o.supplierGroup??o.productKey,o.gender,o.ageGroup]),name:o.name,evidence:"SOURCE_ONLY" as const};
@@ -49,7 +50,7 @@ function matches(o:ModelOffer,f:ModelFilter){
  (f.minCents===undefined||o.priceCents>=f.minCents)&&(f.maxCents===undefined||o.priceCents<=f.maxCents);
 }
 type ValidOffer=NonNullable<ReturnType<typeof valid>>;
-export type ModelCard={key:string;name:string;evidence:"SOURCE_ONLY"|"REVIEWED_MODEL"|"CURRENT_MASTER";gender:Gender|null;ageGroup:AgeGroup|null;
+export type ModelCard={key:string;name:string;evidence:ModelIdentity["evidence"];gender:Gender|null;ageGroup:AgeGroup|null;
  lowest:ValidOffer;bestAdvertisedDiscount:ValidOffer|null;stores:{merchant:string;lowest:ValidOffer;options:ValidOffer[]}[];offerCount:number};
 const byPrice=(a:ValidOffer,b:ValidOffer)=>a.priceCents-b.priceCents||order(offerIdentity(a),offerIdentity(b));
 /** Build a complete filtered result before pagination. Call only on an
