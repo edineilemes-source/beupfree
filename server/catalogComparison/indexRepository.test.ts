@@ -40,3 +40,30 @@ test("page groups globally by model and ranks max confirmed discount independent
  assert.match(queries[0],/GROUP BY model_id/);assert.match(queries[0],/max\(discount\) best_discount/);assert.match(queries[0],/min\(price_cents\) lowest/);assert.match(queries[0],/LIMIT \$\d+ OFFSET \$\d+/);
  assert.equal(await repo.countProducts({}),1);
 });
+
+test("Novablast 5 TR is one reviewed model across colors/sizes, not road Novablast 5",()=>{
+ const a={...d,name:"Tênis Asics Novablast 5 TR Feminino - Bege - Asics",brand:"Asics",color:"bege",colors:["Bege"],colorFamilyIds:["bege"],size:39,sizes:["39"],priceCents:79990,previousCents:null,advertisedDiscount:null};
+ const b={...a,name:"Tênis Asics Novablast 5 TR Feminino - Rosa - Asics",productKey:"tr2",productId:"tr2",offerId:"tr2",offerKey:"tr2",variantKey:"tr2",color:"Rosa",colors:["Rosa"],colorFamilyIds:["rosa"],size:36,sizes:["36"]};
+ const road={...b,name:"Tênis Asics Novablast 5 Feminino - Rosa - Asics",productId:"road",productKey:"road",offerId:"road",offerKey:"road",variantKey:"road"};
+ const rows=buildModelIndex([a,b,road],new Map());
+ assert.equal(rows[0].modelId,rows[1].modelId);assert.notEqual(rows[0].modelId,rows[2].modelId);
+ assert.equal(rows[0].name,"Asics Novablast 5 TR Feminino");
+});
+test("conservative source model and cross-store GTIN evidence; versions and unknown demographics stay separate",()=>{
+ const make=(o:ModelOffer,id:string,name:string,gtin?:string):ModelOffer=>({...o,brand:"Nike",name,productKey:id,productId:id,variantKey:id,offerKey:id,offerId:id,gtin});
+ const base="Tênis Nike Pegasus 41 Feminino";
+ const a=make(d,"a",base+" - Preto"),b=make(d,"b",base+" - Rosa");
+ a.color="Preto";a.colors=["Preto"];a.colorFamilyIds=["preto"];
+ b.color="Rosa";b.colors=["Rosa"];b.colorFamilyIds=["rosa"];
+ const other=make(n,"other",base+" - Preto");other.colorFamilyIds=["preto"];
+ let rows=buildModelIndex([a,b,other],new Map());
+ assert.equal(rows[0].modelId,rows[1].modelId);assert.equal(rows[0].payload.model_evidence,"SOURCE_MODEL");
+ assert.notEqual(rows[0].modelId,rows[2].modelId);
+ const prefix="0789123456789";let sum=0;for(let i=0;i<13;i++)sum+=Number(prefix[i])*(i%2===0?3:1);const gtin=prefix+((10-sum%10)%10);
+ a.gtin=gtin;other.gtin=gtin;
+ rows=buildModelIndex([a,b,other],new Map());assert.equal(new Set(rows.map(r=>r.modelId)).size,1);assert.equal(rows[0].payload.model_evidence,"CORROBORATED_MODEL");
+ const version=make(n,"gtx","Tênis Nike Pegasus 41 GTX Feminino - Preto",gtin);version.colorFamilyIds=["preto"];
+ rows=buildModelIndex([a,b,other,version],new Map());assert.notEqual(rows[0].modelId,rows[2].modelId);assert.notEqual(rows[0].modelId,rows[3].modelId);
+ const unknown={...b,ageGroup:null};rows=buildModelIndex([a,unknown],new Map());assert.equal(new Set(rows.map(r=>r.modelId)).size,2);
+ const wrongSize={...other,size:38,sizes:["38"]};rows=buildModelIndex([a,b,wrongSize],new Map());assert.notEqual(rows[0].modelId,rows[2].modelId);
+});
