@@ -11,11 +11,43 @@ DB="uppulse_price_history"
 WRITER="uppulse_history_writer"
 READER="uppulse_model_reader"
 
+# Fixed diagnostic protocol. Never forward raw stderr, env, SQL or product data.
+phase="VALIDATE_SCOPE"
+NODE_PHASES={"VALIDATE_SCOPE","READ_AWIN","READ_RAKUTEN","MEMBERSHIPS_AWIN","MEMBERSHIPS_RAKUTEN","BUILD_INDEX","VERIFY_COVERAGE","BUILD_BATCH","CONNECT_HISTORY","VERIFY_DESTINATION","APPEND_AWIN","APPEND_RAKUTEN","PERSIST_INDEX","COMMIT_HISTORY"}
+NODE_CODES={"SQL_ERROR","NODE_ERROR","ECONNREFUSED","ETIMEDOUT","ECONNRESET","ENOMEM","ENOSPC","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_DATABASE_SCOPE","MODEL_CAPTURE_SHA","PRICE_HISTORY_EMPTY_SOURCE","PRICE_BATCH_INVALID","PRICE_BATCH_TIME","PRICE_BATCH_CONFLICT","PRICE_BATCH_HASH","PRICE_BATCH_REPLAY_CONFLICT","PRICE_OBSERVATION_INVALID","PRICE_OBSERVATION_REVIEW","MODEL_INDEX_DUPLICATE_OFFER","MODEL_INDEX_EMPTY","MODEL_INDEX_INVALID","MODEL_INDEX_COUNT","PRICE_HISTORY_DESTINATION_IDENTITY"}
+PROVISION_CODES={"PRICE_HISTORY_DISK_RESERVE","PRICE_HISTORY_PRIVATE_PERMISSIONS","PRICE_HISTORY_UNOWNED_RESOURCE","PRICE_HISTORY_STATE","PRICE_HISTORY_VOLUME_OWNER","PRICE_HISTORY_CONTAINER_OWNER","PRICE_HISTORY_SOURCE_FINGERPRINT","PRICE_HISTORY_ENV","PRICE_HISTORY_CONTAINER_SCOPE","PRICE_HISTORY_NOT_READY","PRICE_HISTORY_DATABASE_SCOPE","PRICE_HISTORY_ROLE","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_RESULT","PRICE_HISTORY_COMMAND_FAILED","PRICE_HISTORY_CAPTURE_FAILED"}
+class Blocked(RuntimeError):
+ def __init__(self,stage,code,sqlstate=None):
+  self.report={"status":"PRIVATE_HISTORY_CAPTURE_BLOCKED","phase":stage,"code":code,"sqlstate":sqlstate}
+  super().__init__(code)
+
+def node_failure(stderr,returncode):
+ # Expected output contains only one diagnostic JSON line; ignore all other text.
+ try:
+  data=json.loads(stderr.strip().splitlines()[-1])
+  if (data.get("status")=="PRIVATE_HISTORY_CAPTURE_BLOCKED" and data.get("phase") in NODE_PHASES and data.get("code") in NODE_CODES and
+     (data.get("sqlstate") is None or isinstance(data["sqlstate"],str) and re.fullmatch(r"[A-Z0-9]{5}",data["sqlstate"])) and
+     (data["code"]=="SQL_ERROR")==bool(data.get("sqlstate"))):
+   return Blocked(data["phase"],data["code"],data.get("sqlstate"))
+ except (ValueError,TypeError,KeyError,IndexError,AttributeError):pass
+ return Blocked("RUN_CAPTURE","CHILD_SIGKILL" if returncode==-9 else "CHILD_SIGABRT" if returncode==-6 else "PRICE_HISTORY_CAPTURE_FAILED")
+
+def failure(error):
+ if isinstance(error,Blocked):return error.report
+ if isinstance(error,subprocess.TimeoutExpired):code="COMMAND_TIMEOUT"
+ elif isinstance(error,MemoryError):code="ENOMEM"
+ elif isinstance(error,OSError):code="OS_ERROR"
+ elif type(error) is RuntimeError and str(error) in PROVISION_CODES:code=str(error)
+ else:code="UNCLASSIFIED"
+ return {"status":"PRIVATE_HISTORY_CAPTURE_BLOCKED","phase":phase,"code":code,"sqlstate":None}
+
 def run(args, data=None, timeout=60, optional=False):
  p=subprocess.run(args,input=data,text=True,capture_output=True,timeout=timeout)
  if p.returncode:
   if optional and ("No such" in p.stderr or "no such" in p.stderr):return None
-  raise RuntimeError("PRICE_HISTORY_COMMAND_FAILED")
+  # psql verbose emits SQLSTATE but never include its raw message.
+  m=re.search(r"(?:ERROR|FATAL|PANIC):\s+([A-Z0-9]{5}):",p.stderr)
+  raise Blocked(phase,"SQL_ERROR",m.group(1)) if m else Blocked(phase,"PRICE_HISTORY_COMMAND_FAILED")
  return p.stdout.strip()
 
 def owned_file(path,directory=False):
@@ -42,10 +74,13 @@ def state():
  return s
 
 def provision():
+ global phase
+ phase="CHECK_DISK"
  if min(shutil.disk_usage("/workspaces").free,shutil.disk_usage("/").free)<int(1.5*1024**3):raise RuntimeError("PRICE_HISTORY_DISK_RESERVE")
- s=state();v=inspect("volume",VOLUME);c=inspect("container",NAME)
+ phase="VERIFY_STATE";s=state();v=inspect("volume",VOLUME);c=inspect("container",NAME)
  if v and (v.get("Labels") or {}).get(LABEL)!=s["owner"]:raise RuntimeError("PRICE_HISTORY_VOLUME_OWNER")
  if c and ((c["Config"].get("Labels") or {}).get(LABEL)!=s["owner"] or not v):raise RuntimeError("PRICE_HISTORY_CONTAINER_OWNER")
+ phase="VERIFY_CONTAINER"
  if not c:
   clone=inspect("container","beupfree-catalog-pg17-audit")
   if not clone or not re.search(r"Database system identifier:\s*7699654111778938913\b",run(["docker","exec","beupfree-catalog-pg17-audit","pg_controldata","/var/lib/postgresql/data"])):raise RuntimeError("PRICE_HISTORY_SOURCE_FINGERPRINT")
@@ -58,32 +93,43 @@ def provision():
   run(["docker","run","-d","--pull=never","--name",NAME,"--label",LABEL+"="+s["owner"],"--memory","512m","--cpus","0.75","--pids-limit","128","--publish","127.0.0.1:"+PORT+":5432","--volume",VOLUME+":/var/lib/postgresql/data","--env-file",str(ef),clone["Image"],"postgres","-c","shared_buffers=64MB","-c","max_connections=12","-c","work_mem=4MB"],timeout=120)
   c=inspect("container",NAME)
  if not c or (c["Config"].get("Labels") or {}).get(LABEL)!=s["owner"] or not any(m.get("Name")==VOLUME and m.get("Destination")=="/var/lib/postgresql/data" for m in c.get("Mounts",[])) or c["HostConfig"].get("PortBindings",{}).get("5432/tcp")!=[{"HostIp":"127.0.0.1","HostPort":PORT}]:raise RuntimeError("PRICE_HISTORY_CONTAINER_SCOPE")
+ phase="START_CONTAINER"
  if not c["State"]["Running"]:run(["docker","start",NAME])
+ phase="WAIT_READY"
  for _ in range(60):
   p=subprocess.run(["docker","exec",NAME,"pg_isready","-h","127.0.0.1","-U","postgres","-d",DB],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
   if p.returncode==0:break
   time.sleep(1)
  else:raise RuntimeError("PRICE_HISTORY_NOT_READY")
- def sql(q):return run(["docker","exec","-i",NAME,"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","postgres","-d",DB],data=q)
+ def sql(q):return run(["docker","exec","-i",NAME,"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-U","postgres","-d",DB],data=q)
+ phase="VERIFY_DATABASE"
  if sql("SELECT current_database()='"+DB+"' AND current_setting('server_version_num')::int/10000=17 AND to_regclass('public.products') IS NULL AND to_regclass('public.offers') IS NULL;")!="t":raise RuntimeError("PRICE_HISTORY_DATABASE_SCOPE")
+ phase="VERIFY_ROLES"
  for role,key in ((WRITER,"writer"),(READER,"reader")):
   if sql("SELECT count(*) FROM pg_roles WHERE rolname='"+role+"';")=="0":
    sql("CREATE ROLE "+role+" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+s[key]+"';")
   if sql("SELECT rolcanlogin AND NOT(rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls) AND NOT EXISTS(SELECT 1 FROM pg_auth_members WHERE member=r.oid) FROM pg_roles r WHERE rolname='"+role+"';")!="t":raise RuntimeError("PRICE_HISTORY_ROLE")
+ phase="REVOKE_DEFAULT"
  sql("REVOKE CONNECT,TEMP ON DATABASE "+DB+" FROM PUBLIC; GRANT CONNECT ON DATABASE "+DB+" TO "+WRITER+","+READER+"; REVOKE CREATE ON SCHEMA public FROM PUBLIC;")
+ phase="INSTALL_SCHEMA"
  for name in ("uppulse-price-history.sql","uppulse-model-index.sql"):sql((ROOT/"scripts"/"sql"/name).read_text())
+ phase="GRANT_ROLES"
  sql("GRANT USAGE ON SCHEMA uppulse_price_history,uppulse_model_index TO "+WRITER+","+READER+"; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA uppulse_price_history,uppulse_model_index TO "+WRITER+"; GRANT UPDATE ON uppulse_model_index.active TO "+WRITER+"; GRANT SELECT ON ALL TABLES IN SCHEMA uppulse_price_history,uppulse_model_index TO "+READER+";")
  return s
 
 def main():
+ global phase
+ phase="VALIDATE_SCOPE"
  if sys.argv!=[sys.argv[0],"--capture-private-preview"] or os.environ.get("CODESPACES")!="true" or not re.fullmatch("[a-f0-9]{40}",os.environ.get("UPPULSE_PREVIEW_SOURCE_SHA","")):raise RuntimeError("PRICE_HISTORY_EXPLICIT_SCOPE")
  s=provision();env=dict(os.environ);env["UPPULSE_PRICE_HISTORY_DATABASE_URL"]="postgresql://"+WRITER+":"+s["writer"]+"@127.0.0.1:"+PORT+"/"+DB
  # The capture itself uses read-only connections for 5436 and 5437.
+ phase="RUN_CAPTURE"
  p=subprocess.run(["node","--import","tsx","scripts/price-history-capture.ts","--capture-private-preview"],cwd=ROOT,env=env,capture_output=True,text=True,timeout=900)
- if p.returncode:raise RuntimeError("PRICE_HISTORY_CAPTURE_FAILED")
+ if p.returncode:raise node_failure(p.stderr,p.returncode)
+ phase="CHECK_RESULT"
  result=json.loads(p.stdout)
  if result.get("status")!="PRIVATE_HISTORY_CAPTURED" or result.get("sourceDbWrites")!=0 or result.get("published")!=0:raise RuntimeError("PRICE_HISTORY_RESULT")
  print(json.dumps(result,ensure_ascii=False))
 if __name__=="__main__":
  try:main()
- except Exception:print("PRICE_HISTORY_PROVISION_BLOCKED",file=sys.stderr);sys.exit(1)
+ except Exception as error:print(json.dumps(failure(error)));sys.exit(1)
