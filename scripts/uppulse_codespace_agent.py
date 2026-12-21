@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.3"
+VERSION="1.5.4"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -517,6 +517,18 @@ def measure_netshoes_preview(sha):
   with ThreadPoolExecutor(max_workers=4) as pool:batch=list(pool.map(request,[q]*4))
   results.append({"first":first,"repeat":second,"parallel4":batch})
  return "Netshoes API latency (loopback, no external links): "+json.dumps({"commit":sha,"queries":results,"concurrency":4,"requests":18,"dbWrites":0})
+# Sanitized diagnostics from the pinned history script only. Never forward stderr.
+MODEL_CAPTURE_PHASES={"VALIDATE_SCOPE","READ_AWIN","READ_RAKUTEN","MEMBERSHIPS_AWIN","MEMBERSHIPS_RAKUTEN","BUILD_INDEX","VERIFY_COVERAGE","BUILD_BATCH","CONNECT_HISTORY","VERIFY_DESTINATION","APPEND_AWIN","APPEND_RAKUTEN","PERSIST_INDEX","COMMIT_HISTORY"}|{"CHECK_DISK","VERIFY_STATE","VERIFY_CONTAINER","START_CONTAINER","WAIT_READY","VERIFY_DATABASE","VERIFY_ROLES","REVOKE_DEFAULT","INSTALL_SCHEMA","GRANT_ROLES","RUN_CAPTURE","CHECK_RESULT"}
+MODEL_CAPTURE_CODES={"SQL_ERROR","NODE_ERROR","ECONNREFUSED","ETIMEDOUT","ECONNRESET","ENOMEM","ENOSPC","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_DATABASE_SCOPE","MODEL_CAPTURE_SHA","PRICE_HISTORY_EMPTY_SOURCE","PRICE_BATCH_INVALID","PRICE_BATCH_TIME","PRICE_BATCH_CONFLICT","PRICE_BATCH_HASH","PRICE_BATCH_REPLAY_CONFLICT","PRICE_OBSERVATION_INVALID","PRICE_OBSERVATION_REVIEW","MODEL_INDEX_DUPLICATE_OFFER","MODEL_INDEX_EMPTY","MODEL_INDEX_INVALID","MODEL_INDEX_COUNT","PRICE_HISTORY_DESTINATION_IDENTITY"}|{"PRICE_HISTORY_DISK_RESERVE","PRICE_HISTORY_PRIVATE_PERMISSIONS","PRICE_HISTORY_UNOWNED_RESOURCE","PRICE_HISTORY_STATE","PRICE_HISTORY_VOLUME_OWNER","PRICE_HISTORY_CONTAINER_OWNER","PRICE_HISTORY_SOURCE_FINGERPRINT","PRICE_HISTORY_ENV","PRICE_HISTORY_CONTAINER_SCOPE","PRICE_HISTORY_NOT_READY","PRICE_HISTORY_DATABASE_SCOPE","PRICE_HISTORY_ROLE","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_RESULT","PRICE_HISTORY_COMMAND_FAILED","PRICE_HISTORY_CAPTURE_FAILED"}|{"COMMAND_TIMEOUT","OS_ERROR","UNCLASSIFIED","CHILD_SIGKILL","CHILD_SIGABRT"}
+def history_capture_failure(stdout):
+ try:
+  d=json.loads(stdout)
+  if (set(d)!={"status","phase","code","sqlstate"} or d["status"]!="PRIVATE_HISTORY_CAPTURE_BLOCKED" or d["phase"] not in MODEL_CAPTURE_PHASES or d["code"] not in MODEL_CAPTURE_CODES or
+      (d["sqlstate"] is not None and (not isinstance(d["sqlstate"],str) or not re.fullmatch(r"[A-Z0-9]{5}",d["sqlstate"]))) or (d["code"]=="SQL_ERROR")!=bool(d["sqlstate"])):
+   raise ValueError()
+  return "MODEL_CAPTURE_"+d["phase"]+"_"+d["code"]+("_"+d["sqlstate"] if d["sqlstate"] else "")
+ except (ValueError,TypeError,KeyError,AttributeError):return "MODEL_CAPTURE_EXECUTION_UNVERIFIED"
+
 def capture_private_models(sha):
  container,host,port,database,_,_,_,_=catalog_database()
  if (container,host,port,database)!=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog"):raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
@@ -525,7 +537,9 @@ def capture_private_models(sha):
   env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE","CODESPACES")}
   env.update({"AWIN_CURATOR_DATABASE_URL":db_url(),"UPPULSE_DISABLE_EXTERNAL_JOBS":"true","UPPULSE_PREVIEW_SOURCE_SHA":sha})
   env.update(private_rakuten_env(path))
-  data=json.loads(cmd(["python3","scripts/provision-price-history.py","--capture-private-preview"],cwd=path,timeout=1200,env=env))
+  result=subprocess.run(["python3","scripts/provision-price-history.py","--capture-private-preview"],cwd=path,timeout=1200,env=env,capture_output=True,text=True)
+  if result.returncode:raise RuntimeError(history_capture_failure(result.stdout))
+  data=json.loads(result.stdout)
   if data.get("status")!="PRIVATE_HISTORY_CAPTURED" or data.get("sourceDbWrites")!=0 or data.get("published")!=0 or type(data.get("missingProducts")) is not int:raise RuntimeError("MODEL_CAPTURE_RESULT")
   for field in ("expectedProducts","missingProducts","verifiedMemberships"):
    if type(data.get(field)) is not int or not 0<=data[field]<=2000000:raise RuntimeError("MODEL_CAPTURE_COUNTS")
