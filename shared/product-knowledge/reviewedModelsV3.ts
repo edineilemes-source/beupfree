@@ -4,6 +4,7 @@ const checked="2026-12-02";
 const running=["Corrida e Caminhada"] as const;
 // Exact model-level manufacturer evidence, not SKU identity or authorization to publish.
 export const REVIEWED_MODELS_V3:readonly ReviewedModelV3[]=[
+ {brand:"Asics",family:"Novablast TR",generation:"5",canonicalName:"Asics Novablast 5 TR",aliases:["Novablast 5 TR"],sports:["Corrida e Caminhada","Trilha"],source:"https://www.asics.com/ca/en-ca/novablast-5-tr-1012b983-020",verifiedOn:"2026-12-21"},
  {brand:"Adidas",family:"Adizero Takumi Sen",generation:"10",canonicalName:"Adidas Adizero Takumi Sen 10",aliases:["Adizero Takumi Sen 10"],sports:running,source:"https://www.adidas.com.br/tenis-adizero-takumi-sen-10/ID2793.html",verifiedOn:checked},
  {brand:"Olympikus",family:"Corre Grafeno",generation:"3",canonicalName:"Olympikus Corre Grafeno 3",aliases:["Corre Grafeno 3"],sports:running,source:"https://www.olympikus.com.br/tenis-corre-grafeno-3",verifiedOn:checked},
  {brand:"Asics",family:"Metarise",generation:"2",canonicalName:"Asics Metarise 2",aliases:["Metarise 2"],sports:["Vôlei"],source:"https://www.asics.com/us/en-us/metarise-2/p/ANA_1051A089-103.html",verifiedOn:checked},
