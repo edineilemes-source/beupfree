@@ -1,4 +1,4 @@
-import * as cheerio from "cheerio";
+import { Parser } from "htmlparser2";
 import type { Pool } from "pg";
 
 export const LAURI_OUTLET_URL = "https://www.lauriesporte.com.br/outlet?sort_by=lowest_price";
@@ -83,13 +83,14 @@ export function classifyOutletPromotion(oldPrice: unknown, currentPrice: unknown
 }
 
 export function parseLauriOutletHtml(html: string, observedAt = new Date().toISOString()): LauriOutletItem[] {
-  const $ = cheerio.load(html);
   const products = new Map<string, LauriOutletItem>();
-  $("[\\:product]").each((_index, element) => {
-    const encoded = $(element).attr(":product");
+  // Stream opening tags only; no DOM tree, selector compiler or parse5 needed.
+  const parser = new Parser({ onopentag(_name, attributes) {
+    const encoded = attributes[":product"];
     if (!encoded) return;
     let product: EmbeddedProduct;
     try { product = JSON.parse(encoded); } catch { return; }
+    if (!product || typeof product !== "object" || Array.isArray(product)) return;
     const productUrl = textOrNull(product.url) ?? textOrNull(product.url_path);
     const canonicalUrl = canonicalizeMerchantUrl(productUrl);
     const productName = textOrNull(product.name);
@@ -107,7 +108,8 @@ export function parseLauriOutletHtml(html: string, observedAt = new Date().toISO
       imageUrl: textOrNull(product.images?.data?.[0]?.url), availability: typeof product.blocked_sale === "boolean" ? !product.blocked_sale : null,
       outletEvidence: classifyOutletPromotion(oldPrice, currentPrice), sourceObservedAt: observedAt,
     });
-  });
+  } }, { decodeEntities: true });
+  parser.end(html);
   return Array.from(products.values());
 }
 
