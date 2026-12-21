@@ -37,6 +37,8 @@ if [[ -f "$target/uppulse_codespace_agent.py" ]]; then
  old_checksum="$(sha256sum "$target/uppulse_codespace_agent.py" | cut -d' ' -f1)"
 fi
 git show "$ref:scripts/uppulse_codespace_agent.py" > "$target/uppulse_codespace_agent.py.new"
+git show "$ref:scripts/sql/uppulse-model-multistore.sql" > "$target/uppulse-model-multistore.sql.new"
+mv "$target/uppulse-model-multistore.sql.new" "$target/uppulse-model-multistore.sql"
 python3 -m py_compile "$target/uppulse_codespace_agent.py.new"
 new_checksum="$(sha256sum "$target/uppulse_codespace_agent.py.new" | cut -d' ' -f1)"
 mv "$target/uppulse_codespace_agent.py.new" "$target/uppulse_codespace_agent.py"
@@ -110,7 +112,7 @@ if ! tail -20 "$state/bridge.log" | grep -q UPPULSE_BRIDGE_READY;then
  exit 2
 fi
 echo "UPPULSE_BRIDGE_READY: GitHub Issues queue active (after dependency preflight)"
-echo "Actions: STATUS, VALIDAR, PREVIEW (5011-5016; main=5016), PREVIEW_NETSHOES (private 5017, main SHA), CAPTURAR_HISTORICO_MODELOS (isolated 5438, explicit capture), PREVIEW_MODELOS_NETSHOES (private 5017, verified index), AUDITAR_MASTER_NETSHOES (read-only, main SHA, no restart), AUDITAR_NUMERACAO_NETSHOES, MEDIR_VITRINE_NETSHOES, PARAR PREVIEW, INTEGRAR_AWIN, AUDITAR_NOMES, AUDITAR_WORKTREE, AUDITAR_FEEDS_AWIN, DIAGNOSTICAR_FEEDS_AWIN, PLANEJAR_ATUALIZACAO_AWIN, PLANEJAR_PRESENCA_AWIN (read-only catalog), ATUALIZAR_PRECOS_AWIN_CLONE (verified clone only)"
+echo "Actions: STATUS, VALIDAR, PREVIEW (5011-5016; main=5016), PREVIEW_NETSHOES (private 5017, main SHA), AUDITAR_CARDS_MULTILOJA (read-only active 5017), CAPTURAR_HISTORICO_MODELOS (isolated 5438, explicit capture), PREVIEW_MODELOS_NETSHOES (private 5017, verified index), AUDITAR_MASTER_NETSHOES (read-only, main SHA, no restart), AUDITAR_NUMERACAO_NETSHOES, MEDIR_VITRINE_NETSHOES, PARAR PREVIEW, INTEGRAR_AWIN, AUDITAR_NOMES, AUDITAR_WORKTREE, AUDITAR_FEEDS_AWIN, DIAGNOSTICAR_FEEDS_AWIN, PLANEJAR_ATUALIZACAO_AWIN, PLANEJAR_PRESENCA_AWIN (read-only catalog), ATUALIZAR_PRECOS_AWIN_CLONE (verified clone only)"
 echo "Catalog writes only through owner-authorized INTEGRAR_AWIN or ATUALIZAR_PRECOS_AWIN_CLONE on verified clone; no reset/checkout/commit/push"
 echo
 echo "Recovery installed on terminal attach; stopped Codespace still requires opening the workspace; postStart rebuild hook not yet verified"
