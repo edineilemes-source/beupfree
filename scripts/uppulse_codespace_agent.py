@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.5"
+VERSION="1.5.6"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -586,6 +586,8 @@ def model_preview_env(path,sha,snapshot_id):
 
 # Read-only exact active index: no user-supplied SQL, arbitrary URL, or credential output.
 MULTISTORE_LIMIT=8
+def multistore_node_argv(js,query,snapshot_id,offset):
+ return ["node","-e",js,"--",query,snapshot_id,str(offset),str(MULTISTORE_LIMIT)]
 def safe_multistore(data,offset):
  def valid_name(v,n):return isinstance(v,str) and re.fullmatch(r"[\w .,'()+&-]{1,"+str(n)+"}",v) is not None
  def stores(v,minimum):
@@ -621,7 +623,7 @@ def audit_multistore_cards(offset):
  sql_path=pathlib.Path(__file__).with_name("uppulse-model-multistore.sql")
  query=sql_path.read_text()
  js="const pg=require('pg');(async()=>{const c=new pg.Client({connectionString:process.env.MODEL_READER_URL,options:'-c default_transaction_read_only=on -c statement_timeout=30000'});try{await c.connect();const r=await c.query(process.argv[1],[process.argv[2],Number(process.argv[3]),Number(process.argv[4])]);console.log(JSON.stringify(r.rows[0]))}finally{await c.end()}})().catch(()=>{process.exitCode=1})"
- data=safe_multistore(json.loads(cmd(["node","-e",js,query,snapshot_id,str(offset),str(MULTISTORE_LIMIT)],cwd=R,env=safe_env,timeout=45)),offset)
+ data=safe_multistore(json.loads(cmd(multistore_node_argv(js,query,snapshot_id,offset),cwd=R,env=safe_env,timeout=45)),offset)
  # Bound comments, even if a card contains many partners; nextOffset always
  # advances by the actual number returned. Never truncate JSON mid-record.
  report={"commit":sha,"snapshot":snapshot_id,"total":data["total"],"offset":offset,"rows":data["rows"],"dbWrites":0,"externalClicks":0}
