@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Restricted capture diagnostic protocol: no SQL, paths, data or credentials."""
+import json, os, pathlib, runpy, tempfile, unittest
+from unittest.mock import patch
+ROOT=pathlib.Path(__file__).resolve().parent
+class DiagnosticTests(unittest.TestCase):
+ def setUp(self):
+  self.tmp=tempfile.TemporaryDirectory()
+  self.addCleanup(self.tmp.cleanup)
+  self.provision=runpy.run_path(str(ROOT/"provision-price-history.py"))
+  with patch.dict(os.environ,{"UPPULSE_BRIDGE_STATE_DIR":self.tmp.name}):
+   self.bridge=runpy.run_path(str(ROOT/"uppulse_codespace_agent.py"))
+ def test_constrained_sqlstate(self):
+  report={"status":"PRIVATE_HISTORY_CAPTURE_BLOCKED","phase":"MEMBERSHIPS_AWIN","code":"SQL_ERROR","sqlstate":"42883"}
+  blocked=self.provision["node_failure"]("untrusted extra stderr\n"+json.dumps(report),1)
+  self.assertEqual(blocked.report,report)
+  self.assertEqual(self.bridge["history_capture_failure"](json.dumps(report)),"MODEL_CAPTURE_MEMBERSHIPS_AWIN_SQL_ERROR_42883")
+ def test_invalid_payloads_are_not_forwarded(self):
+  valid={"status":"PRIVATE_HISTORY_CAPTURE_BLOCKED","phase":"BUILD_INDEX","code":"MODEL_INDEX_DUPLICATE_OFFER","sqlstate":None}
+  for report in [dict(valid,code="SECRET_123"),dict(valid,phase="private-data"),dict(valid,sqlstate="secret"),dict(valid,extra="secret")]:
+   self.assertEqual(self.bridge["history_capture_failure"](json.dumps(report)),"MODEL_CAPTURE_EXECUTION_UNVERIFIED")
+  r=self.provision["node_failure"]("password=secret",1)
+  self.assertEqual(r.report["code"],"PRICE_HISTORY_CAPTURE_FAILED")
+  self.assertNotIn("secret",json.dumps(r.report))
+ def test_sigkill(self):
+  blocked=self.provision["node_failure"]("",-9)
+  self.assertEqual(self.bridge["history_capture_failure"](json.dumps(blocked.report)),"MODEL_CAPTURE_RUN_CAPTURE_CHILD_SIGKILL")
+ def test_known_local_failure(self):
+  blocked=self.provision["failure"](RuntimeError("PRICE_HISTORY_DISK_RESERVE"))
+  self.assertEqual(blocked["code"],"PRICE_HISTORY_DISK_RESERVE")
+  self.assertEqual(self.provision["failure"](RuntimeError("example-token"))["code"],"UNCLASSIFIED")
+if __name__=="__main__":unittest.main()
