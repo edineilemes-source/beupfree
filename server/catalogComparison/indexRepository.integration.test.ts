@@ -6,6 +6,7 @@ import {buildModelIndex,persistModelIndex} from "./indexBuilder";
 import {PgModelIndexRepository} from "./indexRepository";
 import {buildPriceBatch,appendPriceBatch} from "../priceHistory/ledger";
 import type {ModelOffer} from "./modelCards";
+import {readVerifiedModelMemberships} from "../productIdentity/reader";
 test("PostgreSQL 17 disposable model index: real aggregation, facet counts, history and replay",async()=>{
  const url=new URL(process.env.MODEL_INDEX_FIXTURE_URL??"");
  assert.equal(url.hostname,"127.0.0.1");assert.equal(url.pathname,"/uppulse_model_fixture");assert.equal(url.username,"postgres");
@@ -56,4 +57,36 @@ test("PostgreSQL 17 disposable model index: real aggregation, facet counts, hist
   const sorted=await repo.listProducts({page:1,pageSize:1,sort:"price-asc"});assert.equal(sorted[0].current_price,"159.90");
   await assert.rejects(db.query("UPDATE uppulse_price_history.observations SET price_cents=1"),/PRICE_HISTORY_IMMUTABLE/);
  }finally{await db.end()}
+});
+
+test("private capture reads only the authoritative provider memberships; suggestions are not assignments",async()=>{
+ const url=new URL(process.env.MODEL_INDEX_FIXTURE_URL??"");
+ assert.equal(url.hostname,"127.0.0.1");assert.equal(url.pathname,"/uppulse_model_fixture");assert.equal(url.username,"postgres");
+ const db=new pg.Pool({connectionString:url.href,max:1});const client=await db.connect();
+ try{
+  // A disposable, same-session schema reproduces the real reader contract;
+  // no source catalog or granted Netshoes Master access is required.
+  await client.query(`
+   CREATE TEMP TABLE product_master_memberships(master_product_id text,external_product_identity_id text,valid_to timestamptz,evidence jsonb);
+   CREATE TEMP TABLE external_product_identities(id text,product_id text,provider_id text,merchant_id text,last_seen_at timestamptz);
+   CREATE TEMP TABLE products(id text,main_name text,updated_at timestamptz);
+   CREATE TEMP TABLE product_variants(id text,product_id text,provider_id text,merchant_id text,size text,colour text,gtin text,ean text,upc text,mpn text,external_variant_key text);
+   CREATE TEMP TABLE master_products(id text,canonical_name text);
+   CREATE TEMP TABLE commerce_providers(id text,code text);
+   CREATE TEMP TABLE commerce_merchants(id text,provider_id text,external_merchant_id text);
+   INSERT INTO commerce_providers VALUES ('a','awin'),('r','rakuten');
+   INSERT INTO commerce_merchants VALUES ('ma','a','17697'),('mr','r','43984');
+   INSERT INTO products VALUES ('pa','Awin model',NULL),('pr','Rakuten model',NULL);
+   INSERT INTO external_product_identities VALUES ('ea','pa','a','ma',NULL),('er','pr','r','mr',NULL);
+   INSERT INTO master_products VALUES ('m-a','Awin model'),('m-r','Rakuten model');
+   INSERT INTO product_master_memberships VALUES
+    ('m-a','ea',NULL,'{"snapshot":{"input":{"name":"Awin model"},"observedVariants":[]},"sourceRevision":{"productUpdatedAt":null,"identityLastSeenAt":null}}'),
+    ('m-r','er',NULL,'{"snapshot":{"input":{"name":"Rakuten model"},"observedVariants":[]},"sourceRevision":{"productUpdatedAt":null,"identityLastSeenAt":null}}');
+  `);
+  const members=await readVerifiedModelMemberships(client,"awin");
+  assert.equal(members.size,1);
+  assert.deepEqual(members.get(JSON.stringify(["awin","17697","pa"])),{id:"m-a",canonicalName:"Awin model"});
+  assert.equal(members.has(JSON.stringify(["rakuten","43984","pr"])),false);
+  assert.equal((await readVerifiedModelMemberships(client)).size,2);
+ }finally{client.release();await db.end()}
 });
