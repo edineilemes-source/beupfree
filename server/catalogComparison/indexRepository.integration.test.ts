@@ -40,6 +40,11 @@ test("PostgreSQL 17 disposable model index: real aggregation, facet counts, hist
    assert.equal((await client.query("SELECT count(*)::int n FROM uppulse_model_index.offers")).rows[0].n,4);
    await assert.rejects(client.query("DELETE FROM uppulse_model_index.active"),/permission denied/);
   }catch(e){await client.query("ROLLBACK");throw e}finally{await client.query("RESET ROLE");client.release()}
+  // The bridge report reads the same immutable snapshot and proves both
+  // unfiltered store minima and a shared size, not only similar titles.
+  const multi=(await db.query(readFileSync("scripts/sql/uppulse-model-multistore.sql","utf8"),[snap.snapshotId,0,8])).rows[0];
+  assert.equal(multi.total,1);
+  assert.deepEqual(multi.rows,[{name:"Nike Revolution 8 Feminino",offers:3,stores:[["Netshoes",19990],["Dafiti",29990]],size:37,sizeStores:[["Netshoes",24990],["Dafiti",29990]]}]);
   const fallback={listProducts:async()=>[],countProducts:async()=>0,getFacets:async()=>({}),getProduct:async()=>[],getOffer:async()=>null};
   const repo=new PgModelIndexRepository(db,snap.snapshotId,fallback,false);
   const cards=await repo.listProducts({page:1,pageSize:21,sort:"discount-desc",genders:["FEMININO"],sizes:[37],search:"Nike Revolution"});
