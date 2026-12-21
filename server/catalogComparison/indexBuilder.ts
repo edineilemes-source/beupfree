@@ -1,5 +1,6 @@
 import {createHash} from "node:crypto";
-import {modelIdentity,offerIdentity,type ModelOffer} from "./modelCards";
+import {modelIdentity,offerIdentity,type ModelOffer,type ModelIdentity} from "./modelCards";
+import {assignEvidenceModels} from "./modelEvidence";
 import {findSelectedBrandFromField} from "../../shared/product-knowledge/brand-policy";
 import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../../shared/demographicTaxonomy";
 import {COLOR_TAXONOMY_VERSION} from "../../shared/colorTaxonomy";
@@ -36,7 +37,7 @@ type Memberships=Map<string,{id:string;canonicalName:string}>;
 export function buildModelIndex(offers:ModelOffer[],memberships:Memberships){
  assignNetshoesGroups(offers);
  const identities=new Map<string,ReturnType<typeof modelIdentity>>(),seen=new Set<string>();
- const rows=[];
+ const inputs:{offer:ModelOffer;identity:ModelIdentity;brand:string}[]=[];
  for(const o of offers){
   const brand=findSelectedBrandFromField(o.brand)?.canonical;
   if(!brand||!o.available||!o.offerId||!o.productId)continue;
@@ -44,6 +45,11 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships){
   o.verifiedMaster=memberships.get(JSON.stringify([o.provider,o.merchantKey,o.productId]));
   const cacheKey=JSON.stringify([o.name,o.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.sizes,o.colors,o.merchant,o.verifiedMaster,o.provider,o.merchantKey,o.supplierGroup??o.productKey]);
   let identity=identities.get(cacheKey);if(!identity){identity=modelIdentity(o);identities.set(cacheKey,identity)}
+  inputs.push({offer:o,identity,brand});
+ }
+ assignEvidenceModels(inputs);
+ const rows=[];
+ for(const {offer:o,identity,brand} of inputs){
   const modelId=hash(identity.key),name=identity.evidence==="SOURCE_ONLY"?identity.name:identity.name+(o.gender==="FEMININO"?" Feminino":o.gender==="MASCULINO"?" Masculino":" Unissex")+(o.ageGroup==="INFANTIL"?" Infantil":o.ageGroup==="BEBE"?" Bebê":"");
   // Keep selected variant's image where available; default image is the source product's image.
   const payload={product_id:o.productId,representative_offer_id:o.offerId,product_name:name,brand_raw:brand,brand_normalized:brand.toLowerCase(),
