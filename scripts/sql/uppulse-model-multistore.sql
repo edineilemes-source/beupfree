@@ -1,7 +1,7 @@
 WITH eligible AS MATERIALIZED (
  SELECT model_id,name,merchant,price_cents,size
  FROM uppulse_model_index.offers
- WHERE snapshot_id=$1 AND payload->>'model_evidence' IN ('REVIEWED_MODEL','CURRENT_MASTER')
+ WHERE snapshot_id=$1 AND payload->>'model_evidence' IN ('REVIEWED_MODEL','CURRENT_MASTER','CORROBORATED_MODEL')
 ), models AS MATERIALIZED (
  SELECT model_id,min(name) name,count(DISTINCT merchant)::int shop_count,count(*)::int offers
  FROM eligible GROUP BY model_id HAVING count(DISTINCT merchant)>=2
