@@ -32,9 +32,11 @@ async function main(){
   phase="READ_RAKUTEN";const sourceB=await readVariantPrices(net,observedAt);
   const sources=[sourceA,sourceB];
   if(sources.some(s=>!s.observations.length))throw Error("PRICE_HISTORY_EMPTY_SOURCE");
-  phase="MEMBERSHIPS_AWIN";const membersA=await readVerifiedModelMemberships(awin);
-  phase="MEMBERSHIPS_RAKUTEN";const membersB=await readVerifiedModelMemberships(net);
-  const memberships=new Map([...membersA,...membersB]);
+  // The verified 5437 preview import stores only commercial data and link
+  // suggestions; its role intentionally has no master_products permission.
+  // Only the audited AWIN Master is authoritative. Never promote Rakuten
+  // suggestions or read/modify private Master tables using elevated rights.
+  phase="MEMBERSHIPS_AWIN";const memberships=await readVerifiedModelMemberships(awin,"awin");
   phase="BUILD_INDEX";
   const index=buildModelIndex(sources.flatMap(s=>s.offers),memberships);
   const indexed=new Set(index.map(r=>JSON.stringify([r.provider,r.merchantKey,r.sourceProductId])));
