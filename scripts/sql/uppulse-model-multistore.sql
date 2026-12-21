@@ -1,4 +1,3 @@
--- Bounded, read-only multi-store proof from the active private model index.
 WITH eligible AS MATERIALIZED (
  SELECT model_id,name,merchant,price_cents,size
  FROM uppulse_model_index.offers
