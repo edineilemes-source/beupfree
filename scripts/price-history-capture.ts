@@ -6,6 +6,15 @@ import {buildModelIndex,persistModelIndex} from "../server/catalogComparison/ind
 import {readVerifiedModelMemberships} from "../server/productIdentity/reader";
 import {findSelectedBrandFromField,SELECTED_BRAND_SOURCE_ALIASES} from "../shared/product-knowledge/brand-policy";
 import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../shared/demographicTaxonomy";
+// Only fixed stage names and sanitized SQLSTATE/codes ever leave this process.
+let phase="VALIDATE_SCOPE";
+const knownErrors=new Set(["PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_DATABASE_SCOPE","MODEL_CAPTURE_SHA","PRICE_HISTORY_EMPTY_SOURCE","PRICE_BATCH_INVALID","PRICE_BATCH_TIME","PRICE_BATCH_CONFLICT","PRICE_BATCH_HASH","PRICE_BATCH_REPLAY_CONFLICT","PRICE_OBSERVATION_INVALID","PRICE_OBSERVATION_REVIEW","MODEL_INDEX_DUPLICATE_OFFER","MODEL_INDEX_EMPTY","MODEL_INDEX_INVALID","MODEL_INDEX_COUNT","PRICE_HISTORY_DESTINATION_IDENTITY"]);
+function safeFailure(error:unknown){
+ const e=error as {code?:unknown;message?:unknown;severity?:unknown};
+ const sqlstate=typeof e?.code==="string"&&/^[0-9A-Z]{5}$/.test(e.code)&&typeof e.severity==="string"&&["ERROR","FATAL","PANIC"].includes(e.severity)?e.code:null;
+ const code=sqlstate?"SQL_ERROR":typeof e?.message==="string"&&knownErrors.has(e.message)?e.message:typeof e?.code==="string"&&["ECONNREFUSED","ETIMEDOUT","ECONNRESET","ENOMEM","ENOSPC"].includes(e.code)?e.code:"NODE_ERROR";
+ return {status:"PRIVATE_HISTORY_CAPTURE_BLOCKED",phase,code,sqlstate};
+}
 const identity=(o:{provider:string;merchantKey:string;variantKey:string;offerKey:string})=>JSON.stringify([o.provider,o.merchantKey,o.variantKey,o.offerKey]);
 /** Explicit private capture only. No write to either catalog source. */
 async function main(){
@@ -19,14 +28,21 @@ async function main(){
  try{
   const observedAt=new Date().toISOString(),sourceSha=process.env.UPPULSE_PREVIEW_SOURCE_SHA??"";
   if(!/^[a-f0-9]{40}$/.test(sourceSha))throw Error("MODEL_CAPTURE_SHA");
-  const sources=[await readVariantPrices(awin,observedAt),await readVariantPrices(net,observedAt)];
+  phase="READ_AWIN";const sourceA=await readVariantPrices(awin,observedAt);
+  phase="READ_RAKUTEN";const sourceB=await readVariantPrices(net,observedAt);
+  const sources=[sourceA,sourceB];
   if(sources.some(s=>!s.observations.length))throw Error("PRICE_HISTORY_EMPTY_SOURCE");
-  const memberships=new Map([...(await readVerifiedModelMemberships(awin)),...(await readVerifiedModelMemberships(net))]);
+  phase="MEMBERSHIPS_AWIN";const membersA=await readVerifiedModelMemberships(awin);
+  phase="MEMBERSHIPS_RAKUTEN";const membersB=await readVerifiedModelMemberships(net);
+  const memberships=new Map([...membersA,...membersB]);
+  phase="BUILD_INDEX";
   const index=buildModelIndex(sources.flatMap(s=>s.offers),memberships);
   const indexed=new Set(index.map(r=>JSON.stringify([r.provider,r.merchantKey,r.sourceProductId])));
   const query="SELECT cp.code provider,m.external_merchant_id merchant_key,c.product_id FROM catalog_search_products c JOIN commerce_providers cp ON cp.id=c.provider_id JOIN commerce_merchants m ON m.id=c.merchant_id AND m.provider_id=c.provider_id WHERE c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.universe='SNEAKER_CONFIRMED' AND c.style NOT IN ('LIFESTYLE','SPORTSWEAR') AND c.demographic_taxonomy_version=$1 AND lower(btrim(c.brand_raw))=ANY($2::text[])";
+  phase="VERIFY_COVERAGE";
   const expected=(await Promise.all([awin.query(query,[DEMOGRAPHIC_TAXONOMY_VERSION,SELECTED_BRAND_SOURCE_ALIASES]),net.query(query,[DEMOGRAPHIC_TAXONOMY_VERSION,SELECTED_BRAND_SOURCE_ALIASES])])).flatMap(r=>r.rows);
   const missing=expected.filter(r=>!indexed.has(JSON.stringify([r.provider,r.merchant_key,r.product_id]))).length;
+  phase="BUILD_BATCH";
   const reports=sources.map((s,i)=>{
    const origin=i===0?"awin-preview":"rakuten-preview";
    const eligible=new Set(s.offers.filter(o=>Boolean(findSelectedBrandFromField(o.brand))).map(identity));
@@ -34,22 +50,24 @@ async function main(){
    const manifestSha=createHash("sha256").update(JSON.stringify([origin,observedAt,observations])).digest("hex");
    return {origin,sourceRows:s.sourceRows,rejected:s.rejected,rejectedReferences:s.rejectedReferences,batch:buildPriceBatch({manifestSha,observedAt,rows:observations})};
   });
-  const client=await history.connect();
+  phase="CONNECT_HISTORY";const client=await history.connect();
   try{
-   await client.query("BEGIN");
+   phase="VERIFY_DESTINATION";await client.query("BEGIN");
    const id=(await client.query("SELECT current_user AS role,current_database() AS db,rolsuper FROM pg_roles WHERE rolname=current_user")).rows[0];
    if(id?.role!=="uppulse_history_writer"||id?.db!=="uppulse_price_history"||id?.rolsuper!==false)throw Error("PRICE_HISTORY_DESTINATION_IDENTITY");
    const persisted=[];
    for(const r of reports){
+    phase=r.origin==="awin-preview"?"APPEND_AWIN":"APPEND_RAKUTEN";
     const result=await appendPriceBatch({query:(sql,params)=>client.query(sql,params)},r.batch);
     persisted.push({origin:r.origin,sourceRows:r.sourceRows,rejected:r.rejected,rejectedReferences:r.rejectedReferences,observations:r.batch.rows.length,...result});
    }
    // Do not hide a previously eligible product. History may still be
    // captured even if model coverage is incomplete.
+   phase="PERSIST_INDEX";
    const modelIndex=missing===0?await persistModelIndex({query:(sql,params)=>client.query(sql,params)},sourceSha,observedAt,index):null;
-   await client.query("COMMIT");
+   phase="COMMIT_HISTORY";await client.query("COMMIT");
    console.log(JSON.stringify({status:"PRIVATE_HISTORY_CAPTURED",observedAt,persisted,modelIndex,expectedProducts:expected.length,missingProducts:missing,verifiedMemberships:memberships.size,sourceDbWrites:0,published:0}));
   }catch(error){await client.query("ROLLBACK");throw error}finally{client.release()}
  }finally{await Promise.all([awin.end(),net.end(),history.end()])}
 }
-main().catch(()=>{console.error("PRIVATE_HISTORY_CAPTURE_BLOCKED");process.exitCode=1});
+main().catch(error=>{console.error(JSON.stringify(safeFailure(error)));process.exitCode=1});
