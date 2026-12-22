@@ -91,3 +91,21 @@ test("source reader uses per-variant price, not projection price; Netshoes size 
  assert.equal(result.observations[0].previousCents,null);
  assert.match(VARIANT_PRICE_SOURCE_SQL,/o\.variant_id/);assert.match(VARIANT_PRICE_SOURCE_SQL,/o\.current_price/);
 });
+
+import {assignCandidateEvidence} from "./modelEvidence";
+import type {ModelIdentity} from "./modelCards";
+test("research queue: shared GTIN corroborates only matching cards and preserves variant details",()=>{
+ const a:ModelOffer={...base,name:"Tênis Nike Cosmic Runner Infantil",gender:"UNISSEX",ageGroup:"INFANTIL",gtin:"07891234567895",colorFamilyIds:["black"],affiliateUrl:"https://example.com/a"};
+ const b:ModelOffer={...a,provider:"awin",merchantKey:"1",merchant:"Dafiti BR",productKey:"d1",variantKey:"dv",offerKey:"do",priceCents:19990,affiliateUrl:"https://example.com/b"};
+ const make=(offer:ModelOffer,key:string)=>({offer,brand:"Nike",identity:{key,name:offer.name,evidence:"SOURCE_ONLY"} as ModelIdentity});
+ const rows=[make(a,"a"),make(b,"b")],before=JSON.stringify(rows.map(r=>r.offer));
+ const report=assignCandidateEvidence(rows);
+ assert.equal(report.reviewed,85);assert.equal(report.corroborated,1);assert.equal(report.unconfirmed,84);
+ assert.equal(rows[0].identity.key,rows[1].identity.key);assert.equal(rows[0].identity.evidence,"CORROBORATED_MODEL");
+ assert.equal(JSON.stringify(rows.map(r=>r.offer)),before);
+ for(const bad of [{...b,gtin:null},{...b,size:38},{...b,colorFamilyIds:["pink"]},{...b,gender:"FEMININO" as const},{...b,name:"Tênis Nike Cosmic Runner Se 2 Infantil"}]){
+  const rejected=[make(a,"a"),make(bad,"b")];
+  assert.equal(assignCandidateEvidence(rejected).corroborated,0);
+  assert.notEqual(rejected[0].identity.key,rejected[1].identity.key);
+ }
+});
