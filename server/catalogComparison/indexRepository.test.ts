@@ -51,19 +51,43 @@ test("Novablast 5 TR is one reviewed model across colors/sizes, not road Novabla
 });
 test("conservative source model and cross-store GTIN evidence; versions and unknown demographics stay separate",()=>{
  const make=(o:ModelOffer,id:string,name:string,gtin?:string):ModelOffer=>({...o,brand:"Nike",name,productKey:id,productId:id,variantKey:id,offerKey:id,offerId:id,gtin});
- const base="Tênis Nike Pegasus 41 Feminino";
+ const base="Tênis Nike Pegasus 40 Feminino";
  const a=make(d,"a",base+" - Preto"),b=make(d,"b",base+" - Rosa");
  a.color="Preto";a.colors=["Preto"];a.colorFamilyIds=["preto"];
  b.color="Rosa";b.colors=["Rosa"];b.colorFamilyIds=["rosa"];
- const other=make(n,"other","Nike Pegasus 41 Feminino Preto");other.colorFamilyIds=["preto"];
+ const other=make(n,"other","Nike Pegasus 40 Feminino Preto");other.colorFamilyIds=["preto"];
  let rows=buildModelIndex([a,b,other],new Map());
  assert.equal(rows[0].modelId,rows[1].modelId);assert.equal(rows[0].payload.model_evidence,"SOURCE_MODEL");
  assert.notEqual(rows[0].modelId,rows[2].modelId);
  const prefix="0789123456789";let sum=0;for(let i=0;i<13;i++)sum+=Number(prefix[i])*(i%2===0?3:1);const gtin=prefix+((10-sum%10)%10);
  a.gtin=gtin;other.gtin=gtin;
  rows=buildModelIndex([a,b,other],new Map());assert.equal(new Set(rows.map(r=>r.modelId)).size,1);assert.equal(rows[0].payload.model_evidence,"CORROBORATED_MODEL");
- const version=make(n,"gtx","Tênis Nike Pegasus 41 GTX Feminino - Preto",gtin);version.colorFamilyIds=["preto"];
+ const version=make(n,"gtx","Tênis Nike Pegasus 40 GTX Feminino - Preto",gtin);version.colorFamilyIds=["preto"];
  rows=buildModelIndex([a,b,other,version],new Map());assert.notEqual(rows[0].modelId,rows[2].modelId);assert.notEqual(rows[0].modelId,rows[3].modelId);
  const unknown={...b,ageGroup:null};rows=buildModelIndex([a,unknown],new Map());assert.equal(new Set(rows.map(r=>r.modelId)).size,2);
  const wrongSize={...other,size:38,sizes:["38"]};rows=buildModelIndex([a,b,wrongSize],new Map());assert.notEqual(rows[0].modelId,rows[2].modelId);
+});
+
+test("expanded reviewed models combine stores but preserve exact suffix, variant price and demographic",()=>{
+ const a={...n,name:"Tênis Nike Pegasus 41 Feminino Preto"};
+ const b={...d,name:"Tênis de Corrida Nike Pegasus 41 Feminino - Rosa - Nike",color:"Rosa",colors:["Rosa"],size:38,sizes:["38"],priceCents:39990};
+ const gtx={...d,productId:"gtx",productKey:"gtx",offerId:"gtx",variantKey:"gtx",offerKey:"gtx",name:"Tênis Nike Pegasus 41 GTX Feminino"};
+ const male={...d,productId:"m",productKey:"m",offerId:"m",variantKey:"m",offerKey:"m",name:"Tênis Nike Pegasus 41 Masculino",gender:"MASCULINO" as const};
+ const rows=buildModelIndex([a,b,gtx,male],new Map());
+ assert.equal(rows[0].modelId,rows[1].modelId);
+ assert.equal(rows[0].payload.model_evidence,"REVIEWED_MODEL");
+ assert.equal(rows[0].priceCents,24990);assert.equal(rows[1].priceCents,39990);
+ assert.equal(rows[1].size,38);assert.notEqual(rows[0].modelId,rows[2].modelId);assert.notEqual(rows[0].modelId,rows[3].modelId);
+});
+
+import {rankModelCandidates,type CandidateOffer} from "./modelCandidates";
+test("candidate audit ranks unreviewed common models without treating demographic, technical or source-only differences as evidence",()=>{
+ const a:CandidateOffer={modelId:"a",name:"Tênis Nike Pegasus 40 Feminino Preto",brand:"Nike",merchant:"Netshoes",gender:"FEMININO",ageGroup:"ADULTO",style:"PERFORMANCE",activities:["RUNNING"],universe:"SNEAKER_CONFIRMED",colors:["Preto"],size:"37",offers:3};
+ const b={...a,modelId:"b",merchant:"Dafiti BR",name:"Nike Pegasus 40 Feminino Rosa",colors:["Rosa"],offers:2};
+ const c={...b,modelId:"c",merchant:"Outra Loja",gender:"MASCULINO",name:"Nike Pegasus 40 Masculino Rosa"};
+ const d={...b,modelId:"d",name:"Nike Pegasus 40 GTX Feminino"};
+ const reviewed={...a,name:"Nike Pegasus 41 Feminino"};
+ const ranked=rankModelCandidates([a,b,c,d,reviewed]);
+ assert.deepEqual(ranked,[{name:"Nike Pegasus 40",brand:"Nike",gender:"FEMININO",ageGroup:"ADULTO",stores:["Dafiti BR","Netshoes"],cards:2,offers:5}]);
+ assert.deepEqual(rankModelCandidates([a,{...b,modelId:"a"}]),[]);
 });
