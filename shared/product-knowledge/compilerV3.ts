@@ -4,7 +4,7 @@ import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
 import {findReviewedModelV3,findReviewedCasualV3,requiresFamilyReviewV3} from "./reviewedModelsV3";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.6-20261203";
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.7-20261221";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
