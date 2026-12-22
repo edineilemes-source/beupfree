@@ -71,7 +71,7 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   // selected page. OFFSET 0 prevents flattening the correlated lookup into
   // a global join that grows with retained snapshots and price history.
   const result=await this.db.query(`WITH groups AS (SELECT model_id,min(price_cents) lowest,max(discount) best_discount,max(last_seen_at) latest,min(name) name,min(brand) brand,count(*)::int offer_count FROM uppulse_model_index.offers WHERE ${q.sql} GROUP BY model_id),
- page AS MATERIALIZED (SELECT *,row_number() over(ORDER BY ${sort},model_id) position FROM groups ORDER BY ${sort},model_id LIMIT ${q.params.length-1} OFFSET ${q.params.length}),
+ page AS MATERIALIZED (SELECT *,row_number() over(ORDER BY ${sort},model_id) position FROM groups ORDER BY ${sort},model_id LIMIT $${q.params.length-1} OFFSET $${q.params.length}),
  page_offers AS MATERIALIZED (SELECT o.model_id,o.merchant,o.price_cents,o.offer_id,o.discount,o.size,o.payload
  FROM page p CROSS JOIN LATERAL (
  SELECT model_id,merchant,price_cents,offer_id,discount,size,payload FROM uppulse_model_index.offers
