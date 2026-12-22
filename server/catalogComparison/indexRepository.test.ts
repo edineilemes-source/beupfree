@@ -106,3 +106,26 @@ test("new independently supplied exact compiler models join the same card, price
  const version={...b,name:"Tênis Nike Pegasus 40 GTX Feminino - Rosa"};
  assert.notEqual(buildModelIndex([a,version],new Map())[0].modelId,buildModelIndex([a,version],new Map())[1].modelId);
 });
+
+test("catalog reviewed titles consolidate real candidate models without requiring an equal variant GTIN",()=>{
+ const child={...n,name:"Tênis Nike Cosmic Runner Infantil Preto",gender:"UNISSEX" as const,ageGroup:"INFANTIL" as const,gtin:null,affiliateUrl:"https://example.com/net"};
+ const other={...d,name:"Nike Cosmic Runner Infantil Rosa",gender:"UNISSEX" as const,ageGroup:"INFANTIL" as const,color:"Rosa",colors:["Rosa"],colorFamilyIds:["rosa"],size:32,sizes:["32"],gtin:null,affiliateUrl:"https://example.com/daf"};
+ const third={...other,merchant:"Fut Fanatics BR",merchantKey:"other",productId:"third",productKey:"third",offerId:"third",offerKey:"third",variantKey:"third",priceCents:45990,affiliateUrl:"https://example.com/fut"};
+ let receipt:any;const rows=buildModelIndex([child,other,third],new Map(),r=>{receipt=r});
+ assert.equal(new Set(rows.map(r=>r.modelId)).size,1);
+ assert.equal(rows[0].payload.model_evidence,"CATALOG_REVIEWED_TITLE");
+ assert.equal(receipt.corroborated,1);assert.equal(receipt.mergedCards,2);
+ assert.equal(rows[1].size,32);assert.equal(rows[1].payload.affiliate_url,"https://example.com/daf");assert.equal(rows[2].priceCents,45990);
+ assert.equal(buildModelIndex([child,other],new Map())[0].modelId,rows[0].modelId);
+ for(const bad of [{...other,name:"Nike Cosmic Runner SE 2 Infantil Rosa"},{...other,name:"Nike Cosmic Runner Trail Infantil Rosa"},{...other,ageGroup:"ADULTO" as const},{...other,gender:"FEMININO" as const}]){
+  const tested=buildModelIndex([child,bad],new Map());assert.notEqual(tested[0].modelId,tested[1].modelId);
+ }
+});
+test("candidate football surfaces never merge, even when the family is identical",()=>{
+ const a={...n,brand:"Penalty",name:"Chuteira Penalty Matis XXI Futsal Infantil Preto",gender:"UNISSEX" as const,ageGroup:"INFANTIL" as const,activities:["FUTSAL"],gtin:null};
+ const b={...d,brand:"Penalty",name:"Penalty Matis XXI Futsal Infantil Rosa",gender:"UNISSEX" as const,ageGroup:"INFANTIL" as const,activities:["FUTSAL"],color:"Rosa",colors:["Rosa"],colorFamilyIds:["rosa"],gtin:null};
+ const society={...b,name:"Chuteira Penalty Matis XXI Society Infantil Rosa",activities:["FUTEBOL_SOCIETY"],productId:"soc",productKey:"soc",offerId:"soc",offerKey:"soc",variantKey:"soc"};
+ const rows=buildModelIndex([a,b,society],new Map());
+ assert.equal(rows[0].modelId,rows[1].modelId);assert.notEqual(rows[0].modelId,rows[2].modelId);
+ assert.equal(rows[0].payload.model_evidence,"CATALOG_REVIEWED_TITLE");
+});
