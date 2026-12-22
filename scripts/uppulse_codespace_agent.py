@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.6"
+VERSION="1.5.7"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -59,6 +59,9 @@ def parse(action,body):
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
  if action in {"PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES"}:
   if not isinstance(d,dict) or set(d)!={"commit"} or not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("NETSHOES_PREVIEW_SHA")
+  return d
+ if action=="AUDITAR_CANDIDATOS_MODELOS":
+  if not isinstance(d,dict) or set(d)!={"commit","offset"} or not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]) or type(d["offset"]) is not int or not 0<=d["offset"]<=10000:raise ValueError("MODEL_CANDIDATE_SCOPE")
   return d
  if action=="AUDITAR_CARDS_MULTILOJA":
   if not isinstance(d,dict) or set(d)!={"offset"} or type(d["offset"]) is not int or not 0<=d["offset"]<=10000:raise ValueError("MODEL_MULTISTORE_SCOPE")
@@ -635,7 +638,41 @@ def audit_multistore_cards(offset):
   if len(report["rows"])<=1:raise RuntimeError("MODEL_MULTISTORE_REPORT_TOO_LARGE")
   report["rows"].pop()
 
+def safe_model_candidates(data,offset):
+ def valid_name(v,n):return isinstance(v,str) and re.fullmatch(r"[\w .,'()+&·-]{1,"+str(n)+"}",v) is not None
+ if not isinstance(data,dict) or set(data)!={"total","rows"} or type(data["total"]) is not int or not 0<=data["total"]<=2000000 or not isinstance(data["rows"],list) or len(data["rows"])!=min(8,max(0,data["total"]-offset)):raise RuntimeError("MODEL_CANDIDATE_RESULT")
+ for row in data["rows"]:
+  if not isinstance(row,dict) or set(row)!={"name","brand","gender","ageGroup","stores","cards","offers"} or not all(valid_name(row[k],n) for k,n in (("name",120),("brand",70),("gender",30),("ageGroup",30))):raise RuntimeError("MODEL_CANDIDATE_RESULT")
+  shops=row["stores"]
+  if not isinstance(shops,list) or not 2<=len(shops)<=50 or not all(valid_name(s,70) for s in shops) or len(set(shops))!=len(shops):raise RuntimeError("MODEL_CANDIDATE_RESULT")
+  if type(row["cards"]) is not int or type(row["offers"]) is not int or not 2<=row["cards"]<=row["offers"]<=2000000 or row["offers"]<len(shops):raise RuntimeError("MODEL_CANDIDATE_RESULT")
+ return data
+
+def audit_model_candidates(sha,offset):
+ d=own(5017)
+ if not d or not re.fullmatch(r"[0-9a-f]{40}",d.get("commit","")):raise RuntimeError("MODEL_MULTISTORE_PREVIEW_NOT_RUNNING")
+ live_sha=d["commit"]
+ receipt=json.loads((S/"model-index-receipt.json").read_text())
+ snapshot_id=(receipt.get("modelIndex") or {}).get("snapshotId","")
+ if not re.fullmatch(r"[0-9a-f]{64}",snapshot_id):raise RuntimeError("MODEL_INDEX_RECEIPT")
+ reader=model_preview_env(R,live_sha,snapshot_id)
+ path=snapshot(sha,MAIN_BRANCH)
+ try:
+  safe_env={k:v for k,v in os.environ.items() if k in ("PATH","HOME","LANG","LC_ALL","TZ")}
+  safe_env.update(reader)
+  data=safe_model_candidates(json.loads(cmd(["node","--import","tsx","scripts/catalog-model-candidates.ts",str(offset)],cwd=path,env=safe_env,timeout=180)),offset)
+  report={"commit":sha,"previewCommit":live_sha,"snapshot":snapshot_id,"total":data["total"],"offset":offset,"rows":data["rows"],"dbWrites":0,"mergeAllowed":False}
+  while True:
+   end=offset+len(report["rows"])
+   report["nextOffset"]=end if end<report["total"] else None
+   output="Model research candidates (NOT confirmed): "+json.dumps(report,ensure_ascii=False,separators=(",",":"))
+   if len(output)<=2850:return output
+   if len(report["rows"])<=1:raise RuntimeError("MODEL_CANDIDATE_REPORT_TOO_LARGE")
+   report["rows"].pop()
+ finally:shutil.rmtree(path,ignore_errors=True)
+
 def execute(action,args):
+ if action=="AUDITAR_CANDIDATOS_MODELOS":return audit_model_candidates(args["commit"],args["offset"])
  if action=="AUDITAR_CARDS_MULTILOJA":return audit_multistore_cards(args["offset"])
  if action=="CAPTURAR_HISTORICO_MODELOS":return capture_private_models(args["commit"])
  if action=="PREVIEW_MODELOS_NETSHOES":return serve(args["commit"],5017,"basic",MAIN_BRANCH,rakuten=True,model_snapshot=args["snapshot"])
@@ -895,7 +932,7 @@ def cycle(fast=False):
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","AUDITAR_CARDS_MULTILOJA"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","AUDITAR_CARDS_MULTILOJA","AUDITAR_CANDIDATOS_MODELOS"}:continue
   # Only consumer preview 5015 (read-only) and read-only diagnostics
   # bypass the commercial lane. Curadoria 5013 remains serialized.
   body=issue_body(item)
