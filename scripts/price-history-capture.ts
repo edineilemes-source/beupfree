@@ -38,7 +38,8 @@ async function main(){
   // suggestions or read/modify private Master tables using elevated rights.
   phase="MEMBERSHIPS_AWIN";const memberships=await readVerifiedModelMemberships(awin,"awin");
   phase="BUILD_INDEX";
-  const index=buildModelIndex(sources.flatMap(s=>s.offers),memberships);
+  let candidateValidation:{reviewed:number;corroborated:number;unconfirmed:number;mergedCards:number}|null=null;
+  const index=buildModelIndex(sources.flatMap(s=>s.offers),memberships,result=>{candidateValidation=result});
   const indexed=new Set(index.map(r=>JSON.stringify([r.provider,r.merchantKey,r.sourceProductId])));
   const query="SELECT cp.code provider,m.external_merchant_id merchant_key,c.product_id FROM catalog_search_products c JOIN commerce_providers cp ON cp.id=c.provider_id JOIN commerce_merchants m ON m.id=c.merchant_id AND m.provider_id=c.provider_id WHERE c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.universe='SNEAKER_CONFIRMED' AND c.style NOT IN ('LIFESTYLE','SPORTSWEAR') AND c.demographic_taxonomy_version=$1 AND lower(btrim(c.brand_raw))=ANY($2::text[])";
   phase="VERIFY_COVERAGE";
@@ -68,7 +69,7 @@ async function main(){
    phase="PERSIST_INDEX";
    const modelIndex=missing===0?await persistModelIndex({query:(sql,params)=>client.query(sql,params)},sourceSha,observedAt,index):null;
    phase="COMMIT_HISTORY";await client.query("COMMIT");
-   console.log(JSON.stringify({status:"PRIVATE_HISTORY_CAPTURED",observedAt,persisted,modelIndex,expectedProducts:expected.length,missingProducts:missing,verifiedMemberships:memberships.size,sourceDbWrites:0,published:0}));
+   console.log(JSON.stringify({status:"PRIVATE_HISTORY_CAPTURED",observedAt,persisted,modelIndex,expectedProducts:expected.length,missingProducts:missing,verifiedMemberships:memberships.size,candidateValidation,sourceDbWrites:0,published:0}));
   }catch(error){await client.query("ROLLBACK");throw error}finally{client.release()}
  }finally{await Promise.all([awin.end(),net.end(),history.end()])}
 }
