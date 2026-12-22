@@ -20,11 +20,38 @@ class BridgeContract(unittest.TestCase):
 
  def test_size_and_measurement_fixed_actions(self):
   sha="a"*40
-  for action,method in (("AUDITAR_NUMERACAO_NETSHOES","audit_netshoes_size"),("MEDIR_VITRINE_NETSHOES","measure_netshoes_preview")):
+  for action,method in (("AUDITAR_NUMERACAO_NETSHOES","audit_netshoes_size"),("MEDIR_VITRINE_NETSHOES","measure_netshoes_preview"),("MEDIR_VITRINE_MODELOS","measure_model_preview")):
    self.assertEqual(bridge.parse(action,json.dumps({"commit":sha})),{"commit":sha})
    with self.assertRaises(ValueError):bridge.parse(action,json.dumps({"commit":sha,"url":"https://example.test"}))
    with patch.object(bridge,method,return_value="ok") as run:
     self.assertEqual(bridge.execute(action,{"commit":sha}),"ok");run.assert_called_once_with(sha)
+
+
+ def test_model_measurement_rejects_legacy_cards_and_wrong_total(self):
+  valid={"total":10,"catalogSource":"operational","demonstrative":False,"products":[{"id":"a","modelComparison":{}}]}
+  bridge.model_measure_sample("home",valid,10)
+  for bad in ({**valid,"total":11},{**valid,"total":9},{**valid,"products":[{"id":"a"}]},{**valid,"products":valid["products"]*2}):
+   with self.assertRaises(RuntimeError):bridge.model_measure_sample("home",bad,10)
+  bridge.model_measure_sample("detail",{"total":1,"groups":[{}]},10)
+  self.assertEqual(bridge.model_measure_stats([{"ms":10},{"ms":20},None]),{"n":3,"errors":1,"p50":10,"p95":20,"max":20})
+
+ def test_model_measurement_stops_escalation_on_slow_or_failed_stage(self):
+  import tempfile
+  sha="a"*40
+  with tempfile.TemporaryDirectory() as path,patch.object(bridge,"S",pathlib.Path(path)),patch.object(bridge,"own",return_value={"commit":sha,"path":path}):
+   (pathlib.Path(path)/"model-index-receipt.json").write_text(json.dumps({"commit":sha,"missingProducts":0,"modelIndex":{"snapshotId":"b"*64,"models":10}}))
+   def request(q):
+    if "view=facets" in q: data={"total":10,"catalogSource":"operational","demonstrative":False,"facets":{"brands":[{}]*37,"modalidades":[{}]*21}}
+    elif "view=model-price-groups" in q:data={"total":1,"groups":[{}]}
+    elif "view=model-options" in q:data={"total":1,"options":[{}]}
+    else:data={"total":10,"catalogSource":"operational","demonstrative":False,"products":[{"id":"c"*64,"modelComparison":{}}]}
+    return data,{"ms":6000,"bytes":1}
+   with patch.object(bridge,"model_measure_http",side_effect=request),patch.object(bridge,"stop") as stop,patch.object(bridge,"serve") as serve:
+    result=json.loads(bridge.measure_model_preview(sha).split(": ",1)[1])
+    self.assertEqual([x["concurrency"] for x in result["stages"]],[4])
+    self.assertEqual(result["dbWrites"],0);stop.assert_not_called();serve.assert_not_called()
+  with patch.object(bridge,"own",return_value=None):
+   with self.assertRaisesRegex(RuntimeError,"MODEL_MEASURE_SHA_NOT_RUNNING"):bridge.measure_model_preview(sha)
 
  def test_netshoes_master_audit_restricted_and_no_preview_restart(self):
   sha="a"*40
