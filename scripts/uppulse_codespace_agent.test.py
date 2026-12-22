@@ -427,4 +427,10 @@ class VisualBranchPreview(unittest.TestCase):
    ("5015","true","-c default_transaction_read_only=on","false","false","false"))
   self.assertEqual((env["VITE_UPPULSE_37_PREVIEW"],env["UPPULSE_PRODUCTION_RELEASE"]),("false","false"))
   import shutil;shutil.rmtree(fake,ignore_errors=True)
+# Include the separately isolated Docker recovery fixtures in the existing CI gate.
+def load_tests(loader,suite,pattern):
+ import runpy
+ tests=runpy.run_path(str(FILE.with_name("test-bridge-db-recovery.py")))
+ suite.addTests(loader.loadTestsFromTestCase(tests["RecoveryTests"]))
+ return suite
 if __name__=="__main__":unittest.main()
