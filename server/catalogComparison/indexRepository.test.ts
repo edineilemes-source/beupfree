@@ -33,11 +33,11 @@ test("where is a bound exact variant filter, own facet removed and wildcard lite
 test("page groups globally by model and ranks max confirmed discount independently of cheapest",async()=>{
  const payload=buildModelIndex([d],new Map())[0].payload;
  const queries:string[]=[];
- const database={query:async(sql:string,params?:any[])=>{queries.push(sql);if(sql.includes("prior.price_cents"))return {rows:[]};if(sql.includes("count(DISTINCT model_id)::int total"))return {rows:[{total:1}]};assert.equal(params?.at(-1),21);return {rows:[{model_id:"a".repeat(64),offer_count:2,payload,promotion:payload,stores:[payload]}]}}};
+ const database={query:async(sql:string,params?:any[])=>{queries.push(sql);if(sql.includes("prior.price_cents"))return {rows:[]};if(sql.includes("count(DISTINCT model_id)::int total")||sql.includes("SELECT model_count total"))return {rows:[{total:1}]};assert.equal(params?.at(-1),21);return {rows:[{model_id:"a".repeat(64),offer_count:2,payload,promotion:payload,stores:[payload]}]}}};
  const fallback={listProducts:async()=>[],countProducts:async()=>0,getFacets:async()=>({}),getProduct:async()=>[],getOffer:async()=>null};
  const repo=new PgModelIndexRepository(database,"a".repeat(64),fallback,false);
  const items=await repo.listProducts({page:2,pageSize:21,sort:"discount-desc"});assert.equal(items.length,1);assert.equal(items[0].model_offer_count,2);
- assert.match(queries[0],/GROUP BY model_id/);assert.match(queries[0],/page_offers AS MATERIALIZED/);assert.doesNotMatch(queries[0],/matched AS MATERIALIZED \(SELECT \*/);assert.match(queries[0],/max\(discount\) best_discount/);assert.match(queries[0],/min\(price_cents\) lowest/);assert.match(queries[0],/LIMIT \$\d+ OFFSET \$\d+/);
+ assert.match(queries[0],/GROUP BY model_id/);assert.match(queries[0],/page_offers AS MATERIALIZED/);assert.match(queries[0],/FROM page p CROSS JOIN LATERAL/);assert.match(queries[0],/AND model_id=p.model_id OFFSET 0/);assert.doesNotMatch(queries[0],/matched AS MATERIALIZED \(SELECT \*/);assert.match(queries[0],/max\(discount\) best_discount/);assert.match(queries[0],/min\(price_cents\) lowest/);assert.match(queries[0],/LIMIT \$\d+ OFFSET \$\d+/);
  assert.equal(await repo.countProducts({}),1);
 });
 

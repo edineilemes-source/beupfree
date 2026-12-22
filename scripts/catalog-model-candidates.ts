@@ -15,7 +15,7 @@ async function main(){
   if(check.role!=="uppulse_model_reader"||check.db!=="uppulse_price_history"||check.ro!=="on"||check.active!==1)throw Error("MODEL_CANDIDATE_READ_ONLY");
   const rows=(await c.query<CandidateOffer>(`SELECT model_id AS "modelId",name,brand,merchant,gender,age_group AS "ageGroup",style,activities,
     payload->>'universe' AS universe, payload->'normalized_colors' AS colors, size::text AS size, count(*)::int AS offers
-    FROM uppulse_model_index.offers WHERE snapshot_id=$1 AND payload->>'model_evidence' IN ('SOURCE_ONLY','SOURCE_MODEL','CORROBORATED_MODEL')
+    FROM uppulse_model_index.offers WHERE snapshot_id=$1 AND payload->>'model_evidence' IN ('SOURCE_ONLY','SOURCE_MODEL','CORROBORATED_MODEL','CATALOG_REVIEWED_TITLE','EXACT_COMPILER_MODEL')
     AND gender IS NOT NULL AND age_group IS NOT NULL
     GROUP BY model_id,name,brand,merchant,gender,age_group,style,activities,payload->>'universe',payload->'normalized_colors',size`,[snapshot])).rows;
   const ranked=rankModelCandidates(rows);
