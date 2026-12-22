@@ -46,4 +46,15 @@ class DiagnosticTests(unittest.TestCase):
   self.assertEqual(safe(data,0),data)
   for bad in [dict(row,name="https://bad"),dict(row,stores=[["Netshoes",24990]]),dict(row,sizeStores=[["Other",1000],["Dafiti BR",29990]]),dict(row,sizeStores=[["Netshoes",1000],["Dafiti BR",29990]])]:
    with self.assertRaises(RuntimeError):safe({"total":1,"rows":[bad]},0)
+ def test_model_candidate_scope_and_report(self):
+  parse=self.bridge["parse"];safe=self.bridge["safe_model_candidates"]
+  payload={"commit":"a"*40,"offset":0}
+  self.assertEqual(parse("AUDITAR_CANDIDATOS_MODELOS",json.dumps(payload)),payload)
+  for bad in [dict(payload,sql="SELECT 1"),dict(payload,offset=True),dict(payload,offset=-1),dict(payload,commit="main")]:
+   with self.assertRaises(ValueError):parse("AUDITAR_CANDIDATOS_MODELOS",json.dumps(bad))
+  row={"name":"Nike Pegasus 40","brand":"Nike","gender":"FEMININO","ageGroup":"ADULTO","stores":["Netshoes","Dafiti BR"],"cards":3,"offers":8}
+  data={"total":1,"rows":[row]}
+  self.assertEqual(safe(data,0),data)
+  for bad in [dict(row,name="https://bad"),dict(row,stores=["Dafiti BR","Dafiti BR"]),dict(row,cards=1),dict(row,cards=9),dict(row,secret="bad")]:
+   with self.assertRaises(RuntimeError):safe({"total":1,"rows":[bad]},0)
 if __name__=="__main__":unittest.main()
