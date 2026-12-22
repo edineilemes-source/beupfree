@@ -129,3 +129,17 @@ test("candidate football surfaces never merge, even when the family is identical
  assert.equal(rows[0].modelId,rows[1].modelId);assert.notEqual(rows[0].modelId,rows[2].modelId);
  assert.equal(rows[0].payload.model_evidence,"CATALOG_REVIEWED_TITLE");
 });
+
+test("new football model generations are automatically grouped only with the same explicit surface and variant-safe titles",()=>{
+ const a={...n,brand:"Penalty",name:"Chuteira Penalty Matis XXI Futsal Masculino Preto",gender:"MASCULINO" as const,ageGroup:"ADULTO" as const,activities:["FUTSAL"],gtin:null,affiliateUrl:"https://example.com/first"};
+ const b={...d,brand:"Penalty",name:"Penalty Matis XXI Futsal Masculino Rosa",gender:"MASCULINO" as const,ageGroup:"ADULTO" as const,activities:["FUTSAL"],color:"Rosa",colors:["Rosa"],colorFamilyIds:["rosa"],size:38,sizes:["38"],gtin:null,affiliateUrl:"https://example.com/second",priceCents:21990};
+ const rows=buildModelIndex([a,b],new Map());
+ assert.equal(rows[0].modelId,rows[1].modelId);
+ assert.equal(rows[0].payload.model_evidence,"EXACT_COMPILER_MODEL");
+ assert.equal(rows[0].payload.affiliate_url,"https://example.com/first");
+ assert.equal(rows[1].payload.affiliate_url,"https://example.com/second");
+ assert.equal(rows[1].priceCents,21990);assert.equal(rows[1].size,38);
+ for(const bad of [{...b,name:"Penalty Matis XX Futsal Masculino Rosa"},{...b,name:"Penalty Matis XXI Society Masculino Rosa",activities:["FUTEBOL_SOCIETY"]},{...b,name:"Penalty Matis XXI Masculino Rosa"},{...b,name:"Penalty Matis XXI Futsal Masculino TF Rosa"},{...b,name:"Penalty Matis XXI Futsal Masculino Rosa",ageGroup:"INFANTIL" as const}]){
+  const separate=buildModelIndex([a,bad],new Map());assert.notEqual(separate[0].modelId,separate[1].modelId);
+ }
+});

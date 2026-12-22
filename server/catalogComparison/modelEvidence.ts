@@ -171,24 +171,36 @@ export function assignExactCompilerModels(inputs:Input[]){
 }
 
 /** Catalog-reviewed expressions from the 85 real cross-store research groups.
+ * New football titles also qualify with explicit surface and model generation.
  * Model-level comparison only: require exact V3 expression and a second,
  * ordered token check. No GTIN equality across different color/size variants. */
 const titleWords=(s:string)=>fold(s).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
 const presentation=new Set("tenis sneakers sneaker calcado calcados chuteira chuteiras de do da para masculino masculina feminino feminina unissex unisex adulto infantil juvenil kids bebe menino menina meninos meninas cor tamanho tam numero br".split(" "));
 const simpleColors=new Set("branco branca preto preta azul cinza verde vermelho vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor bordo vinho rose turquesa grey gray black blue red pink green yellow orange brown escuro escura claro clara".split(" "));
 const reviewedBuckets=new Set([...reviewKeys].map(k=>{const [brand,,gender,age]=JSON.parse(k);return JSON.stringify([brand,gender,age])}));
-function reviewedTitleKey(i:Input){
+function catalogTitleKey(i:Input){
  const o=i.offer;
- if(!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||!reviewedBuckets.has(JSON.stringify([i.brand,o.gender,o.ageGroup])))return null;
+ const explicitSurface=/\b(?:futsal|salao|society|campo)\b/.test(fold(o.name));
+ if(!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||(!reviewedBuckets.has(JSON.stringify([i.brand,o.gender,o.ageGroup]))&&!explicitSurface))return null;
  const p=discoverV3(o);
  if(p.proposalKind!=="TITLE_HYPOTHESIS"||p.decision!=="ELIGIBLE"||p.brand!==i.brand||!p.proposal)return null;
  const key=JSON.stringify([i.brand,p.proposal,o.gender,o.ageGroup]);
- if(!reviewKeys.has(key))return null;
+ const reviewed=reviewKeys.has(key);
  const [model,surface]=p.proposal.split(" · ");
+ if(!reviewed){
+  // New football models must explicitly name the same surface in the raw
+  // supplier title. Do not equate inferred TF/TT/FG/AG/IC with one another.
+  const raw=fold(o.name);
+  const stated=surface==="Futebol Society"?/\bsociety\b/:surface==="Futebol de Salão (Futsal)"?/\b(?:futsal|salao)\b/:surface==="Futebol de Campo"?/\bcampo\b/:null;
+  if(!stated?.test(raw))return null;
+ }
  const modelWords=titleWords(model),brandWords=titleWords(i.brand),brandAlias=titleWords(o.brand??i.brand);
  if(!brandWords.every((w,j)=>w===modelWords[j]))return null;
  const expected=modelWords.slice(brandWords.length),words=titleWords(o.name);
  if(!expected.length||!words.length)return null;
+ // Outside the reviewed set require a distinctive generation/model code,
+ // not a generic football family or an unlabeled single word.
+ if(!reviewed&&(expected.length<2||!expected.some(w=>/\d/.test(w)||/^(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xxi)$/.test(w))))return null;
  // All technical words must survive, in order. Ignore only known metadata,
  // confirmed simple colors, and sizes explicitly labeled and corroborated.
  const sourceColors=new Set(titleWords([o.color??"",...(o.colors??[]),...(o.colorFamilyIds??[])].join(" ")).filter(w=>simpleColors.has(w)));
@@ -229,7 +241,7 @@ export function assignReviewedCatalogTitles(inputs:Input[]){
   const o=i.offer;const rows=byCard.get(i.identity.key)??[];rows.push(i);byCard.set(i.identity.key,rows);
   if(validCanonicalGtin(o.gtin)){const list=gtins.get(o.gtin)??[];list.push(i);gtins.set(o.gtin,list)}
   const ck=JSON.stringify([o.name,o.brand,o.merchant,i.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.colors,o.color,o.colorFamilyIds,o.sizes,o.size]);
-  let k=cache.get(ck);if(k===undefined){k=reviewedTitleKey(i);cache.set(ck,k)}
+  let k=cache.get(ck);if(k===undefined){k=catalogTitleKey(i);cache.set(ck,k)}
   if(k)keys.set(i,k);
  }
  // An incomplete/conflicting supplier card stays as-is; it must never be
@@ -249,9 +261,11 @@ export function assignReviewedCatalogTitles(inputs:Input[]){
   const previous=new Set(rows.map(r=>r.identity.key));
   if(previous.size<2||new Set(rows.map(r=>r.offer.merchant)).size<2||new Set(rows.map(r=>source(r.offer))).size<2)continue;
   const [,name]=JSON.parse(key) as string[];
-  const identity:ModelIdentity={key:JSON.stringify(["catalog-reviewed-title",key]),name,evidence:"CATALOG_REVIEWED_TITLE"};
+  const identity:ModelIdentity=reviewKeys.has(key)
+   ?{key:JSON.stringify(["catalog-reviewed-title",key]),name,evidence:"CATALOG_REVIEWED_TITLE"}
+   :{key:JSON.stringify(["catalog-exact-football-title",key]),name,evidence:"EXACT_COMPILER_MODEL"};
   for(const r of rows)r.identity=identity;
-  confirmedKeys.add(key);mergedCards+=previous.size-1;
+  if(reviewKeys.has(key)){confirmedKeys.add(key);mergedCards+=previous.size-1;}
  }
  return {confirmedKeys,mergedCards};
 }
