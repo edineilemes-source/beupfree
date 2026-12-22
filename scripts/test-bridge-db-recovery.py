@@ -1,4 +1,4 @@
-import os, pathlib, runpy, tempfile, unittest
+import json, os, pathlib, runpy, tempfile, unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
@@ -38,5 +38,23 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.agent["parse"]("RECUPERAR_BANCOS","{}"),{})
         with self.assertRaises(ValueError):
             self.agent["parse"]("RECUPERAR_BANCOS",'{"command":"docker rm"}')
+
+    def test_homologation_requires_valid_receipt_before_stop(self):
+        sha="a"*40
+        receipt=pathlib.Path(self.tmp.name)/"model-index-receipt.json"
+        receipt.write_text(json.dumps({"commit":sha,"missingProducts":1,"modelIndex":{"snapshotId":"b"*64},"candidateValidation":{"reviewed":85}}))
+        with patch.dict(self.g,{"capture_private_models":lambda _: "capture", "own":lambda _:self.fail("Cannot stop preview before verified receipt")}):
+            with self.assertRaisesRegex(RuntimeError,"MODEL_HOMOLOGATION_RECEIPT"):
+                self.agent["homologate_models"](sha)
+    def test_homologation_exact_snapshot_and_preview(self):
+        sha="a"*40
+        snapshot="b"*64
+        receipt=pathlib.Path(self.tmp.name)/"model-index-receipt.json"
+        receipt.write_text(json.dumps({"commit":sha,"missingProducts":0,"modelIndex":{"snapshotId":snapshot},"candidateValidation":{"reviewed":85}}))
+        calls=[]
+        with patch.dict(self.g,{"capture_private_models":lambda s:calls.append(("capture",s)) or "captured",
+           "own":lambda _:False,"serve":lambda *a,**kw:calls.append((a,kw)) or "HTTP 200"}):
+            self.assertEqual(self.agent["homologate_models"](sha),"captured; HTTP 200")
+        self.assertEqual(calls,[("capture",sha),((sha,5017,"basic","main"),{"rakuten":True,"model_snapshot":snapshot})])
 
 if __name__=="__main__":unittest.main()
