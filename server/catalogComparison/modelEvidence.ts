@@ -207,9 +207,11 @@ function reviewedTitleKey(i:Input){
   if(w===expected[at]){at++;continue}
   const alias=[brandWords,brandAlias].find(a=>a.length&&a.every((x,j)=>words[n+j]===x));
   if(alias){brandSeen=true;n+=alias.length-1;continue}
-  if(["masculino","masculina","menino","meninos"].includes(w)&&o.gender==="FEMININO")return null;
-  if(["feminino","feminina","menina","meninas"].includes(w)&&o.gender==="MASCULINO")return null;
-  if(["infantil","juvenil","kids","bebe"].includes(w)&&o.ageGroup==="ADULTO")return null;
+  if(["masculino","masculina","menino","meninos"].includes(w)&&o.gender!=="MASCULINO")return null;
+  if(["feminino","feminina","menina","meninas"].includes(w)&&o.gender!=="FEMININO")return null;
+  if(["unissex","unisex"].includes(w)&&o.gender!=="UNISSEX")return null;
+  if(["infantil","juvenil","kids"].includes(w)&&o.ageGroup!=="INFANTIL")return null;
+  if(w==="bebe"&&o.ageGroup!=="BEBE")return null;
   if(w==="adulto"&&o.ageGroup!=="ADULTO")return null;
   if(presentation.has(w)||allowedSport.has(w))continue;
   if(w.split("-").every(x=>sourceColors.has(x)))continue;

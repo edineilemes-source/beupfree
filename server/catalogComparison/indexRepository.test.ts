@@ -117,7 +117,7 @@ test("catalog reviewed titles consolidate real candidate models without requirin
  assert.equal(receipt.corroborated,1);assert.equal(receipt.mergedCards,2);
  assert.equal(rows[1].size,32);assert.equal(rows[1].payload.affiliate_url,"https://example.com/daf");assert.equal(rows[2].priceCents,45990);
  assert.equal(buildModelIndex([child,other],new Map())[0].modelId,rows[0].modelId);
- for(const bad of [{...other,name:"Nike Cosmic Runner SE 2 Infantil Rosa"},{...other,name:"Nike Cosmic Runner Trail Infantil Rosa"},{...other,ageGroup:"ADULTO" as const},{...other,gender:"FEMININO" as const}]){
+ for(const bad of [{...other,name:"Nike Cosmic Runner SE 2 Infantil Rosa"},{...other,name:"Nike Cosmic Runner Trail Infantil Rosa"},{...other,ageGroup:"ADULTO" as const},{...other,gender:"FEMININO" as const},{...other,name:"Nike Cosmic Runner Infantil Feminino Rosa"}]){
   const tested=buildModelIndex([child,bad],new Map());assert.notEqual(tested[0].modelId,tested[1].modelId);
  }
 });
