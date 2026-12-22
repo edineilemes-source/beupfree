@@ -628,6 +628,10 @@ def capture_private_models(sha):
   for field in ("expectedProducts","missingProducts","verifiedMemberships"):
    if type(data.get(field)) is not int or not 0<=data[field]<=2000000:raise RuntimeError("MODEL_CAPTURE_COUNTS")
   safe={"status":data["status"],"commit":sha,"expectedProducts":data["expectedProducts"],"missingProducts":data["missingProducts"],"verifiedMemberships":data["verifiedMemberships"],"sourceDbWrites":0,"published":0,"persisted":[]}
+  validation=data.get("candidateValidation")
+  if validation is not None:
+   if not isinstance(validation,dict) or set(validation)!={"reviewed","corroborated","unconfirmed","mergedCards"} or any(type(v) is not int or not 0<=v<=2000000 for v in validation.values()) or validation["reviewed"]!=85 or validation["corroborated"]+validation["unconfirmed"]!=85:raise RuntimeError("MODEL_CANDIDATE_VALIDATION_COUNTS")
+   safe["candidateValidation"]=validation
   for item in data.get("persisted",[]):
    if item.get("origin") not in ("awin-preview","rakuten-preview"):raise RuntimeError("MODEL_CAPTURE_ORIGIN")
    for k in ("observations","inserted","sourceRows","rejected","rejectedReferences"):
