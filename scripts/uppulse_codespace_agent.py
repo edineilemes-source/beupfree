@@ -199,7 +199,7 @@ def recovery_scope(port):
   if (c.get("Config",{}).get("Labels") or {}).get(label)!=owner or (v.get("Labels") or {}).get(label)!=owner:
    raise RuntimeError("RECOVERY_OWNER_MISMATCH_"+port)
  state=c.get("State",{})
- if state.get("Status") not in {"running","exited","created"} or state.get("Paused") or state.get("Restarting"):
+ if state.get("Status") not in {"running","exited"} or state.get("Paused") or state.get("Restarting"):
   raise RuntimeError("RECOVERY_CONTAINER_STATE_"+port)
  cid=c.get("Id","")
  if not re.fullmatch(r"[a-f0-9]{64}",cid):raise RuntimeError("RECOVERY_CONTAINER_ID_"+port)
@@ -943,6 +943,9 @@ def execute(action,args):
   return "Catalog counts from verified database "+container+": "+out.replace("\n","; ")[:500]
  if action=="DIAGNOSTICO":
   checks=[]
+  for port,(name,*_) in RECOVERY_DATABASES.items():
+   try:checks.append("db_"+port+"="+cmd(["docker","inspect","-f","{{.State.Status}}",name],timeout=10,check=False))
+   except Exception:checks.append("db_"+port+"=UNAVAILABLE")
   for name,argv in [
    ("docker",["docker","info","--format","{{.ServerVersion}}"]),
    ("catalog_db_container",["docker","inspect","-f","{{.State.Status}}","beupfree-catalog-pg17"]),
@@ -1035,11 +1038,11 @@ def main():
  with (S/"singleton.lock").open("w") as lock:
   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
   gh("auth","status")
+  print("UPPULSE_BRIDGE_READY",flush=True)
   # On terminal reattach the installed bridge attempts recovery once. A failure
   # must not prevent diagnostics or a later explicit recovery request.
   try:print("UPPULSE_DB_RECOVERY",json.dumps(recover_databases()),flush=True)
   except Exception as error:print("UPPULSE_DB_RECOVERY_BLOCKED",str(error) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(error)) else type(error).__name__,flush=True)
-  print("UPPULSE_BRIDGE_READY",flush=True)
   # Commercial jobs do not occupy the website-control lane. One worker
   # handles all commercial tasks, one handles 5015 and status.
   threading.Thread(target=lane,args=(True,),name="uppulse-preview",daemon=True).start()
