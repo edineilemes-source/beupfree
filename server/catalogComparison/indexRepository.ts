@@ -37,9 +37,9 @@ const aggregateOrders:Record<SearchProjectionFilters["sort"],string>={
 /** All queries are pinned to a verified immutable snapshot in the isolated
  * private database. Never a page-local client grouping. */
 export class PgModelIndexRepository implements CatalogSearchProjectionRepository{
- private readonly pages=new PreviewQueryCache<Row[]>(15000,48);
- private readonly totals=new PreviewQueryCache<number>(30000,64);
- private readonly facets=new PreviewQueryCache<Row>(30000,48);
+ private readonly pages=new PreviewQueryCache<Row[]>(120000,48);
+ private readonly totals=new PreviewQueryCache<number>(300000,64);
+ private readonly facets=new PreviewQueryCache<Row>(300000,48);
  constructor(private db:Queryable,private snapshotId:string,private fallback:CatalogSearchProjectionRepository,private accountVerified:boolean){
   if(!/^[a-f0-9]{64}$/.test(snapshotId))throw Error("MODEL_INDEX_SNAPSHOT");
  }
@@ -67,16 +67,17 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(f.pageSize)||f.pageSize<1||f.pageSize>100)throw Error("MODEL_INDEX_PAGE");
   const q=indexWhere(this.snapshotId,f),sort=aggregateOrders[f.sort]??aggregateOrders.recommended;
   q.params.push(f.pageSize,offset);
-  const result=await this.db.query(`WITH matched AS MATERIALIZED (SELECT * FROM uppulse_model_index.offers WHERE ${q.sql}),
+  const result=await this.db.query(`WITH matched AS MATERIALIZED (SELECT model_id,offer_id,provider,merchant_key,merchant,price_cents,discount,last_seen_at,name,brand FROM uppulse_model_index.offers WHERE ${q.sql}),
  groups AS (SELECT model_id,min(price_cents) lowest,max(discount) best_discount,max(last_seen_at) latest,min(name) name,min(brand) brand,count(*)::int offer_count FROM matched GROUP BY model_id),
  page AS MATERIALIZED (SELECT *,row_number() over(ORDER BY ${sort},model_id) position FROM groups ORDER BY ${sort},model_id LIMIT $${q.params.length-1} OFFSET $${q.params.length}),
- cheapest AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM matched m JOIN page p USING(model_id) ORDER BY m.model_id,m.price_cents,m.offer_id),
- stores AS (SELECT DISTINCT ON (m.model_id,m.merchant) m.model_id,m.merchant,m.price_cents,m.offer_id,m.payload FROM matched m JOIN page p USING(model_id) ORDER BY m.model_id,m.merchant,m.price_cents,m.offer_id),
- store_counts AS (SELECT m.model_id,m.merchant,count(DISTINCT m.price_cents)::int price_count,count(*)::int offer_count FROM matched m JOIN page p USING(model_id) GROUP BY m.model_id,m.merchant),
+ page_offers AS MATERIALIZED (SELECT m.model_id,m.merchant,m.price_cents,m.offer_id,m.discount,o.size,o.payload FROM matched m JOIN page p USING(model_id) JOIN uppulse_model_index.offers o ON o.snapshot_id=$1 AND o.provider=m.provider AND o.merchant_key=m.merchant_key AND o.offer_id=m.offer_id),
+ cheapest AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM page_offers m ORDER BY m.model_id,m.price_cents,m.offer_id),
+ stores AS (SELECT DISTINCT ON (m.model_id,m.merchant) m.model_id,m.merchant,m.price_cents,m.offer_id,m.payload FROM page_offers m ORDER BY m.model_id,m.merchant,m.price_cents,m.offer_id),
+ store_counts AS (SELECT m.model_id,m.merchant,count(DISTINCT m.price_cents)::int price_count,count(*)::int offer_count FROM page_offers m GROUP BY m.model_id,m.merchant),
  low_colors AS (SELECT m.model_id,m.merchant,NULLIF(btrim(m.payload->>'color'),'') color,array_agg(DISTINCT m.size ORDER BY m.size) FILTER(WHERE m.size IS NOT NULL) sizes,bool_or(m.size IS NULL) unknown_size,count(*)::int offers
- FROM matched m JOIN stores s ON s.model_id=m.model_id AND s.merchant=m.merchant AND s.price_cents=m.price_cents GROUP BY m.model_id,m.merchant,NULLIF(btrim(m.payload->>'color'),''))
+ FROM page_offers m JOIN stores s ON s.model_id=m.model_id AND s.merchant=m.merchant AND s.price_cents=m.price_cents GROUP BY m.model_id,m.merchant,NULLIF(btrim(m.payload->>'color'),''))
  , low_summary AS (SELECT model_id,merchant,jsonb_agg(jsonb_build_object('color',color,'sizes',COALESCE(to_jsonb(sizes),'[]'::jsonb),'unknownSize',unknown_size,'offers',offers) ORDER BY color NULLS LAST) variants FROM low_colors GROUP BY model_id,merchant),
- promotions AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM matched m JOIN page p USING(model_id) WHERE m.discount IS NOT NULL ORDER BY m.model_id,m.discount DESC,m.price_cents,m.offer_id)
+ promotions AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM page_offers m WHERE m.discount IS NOT NULL ORDER BY m.model_id,m.discount DESC,m.price_cents,m.offer_id)
  SELECT p.model_id,p.offer_count,c.payload,pr.payload promotion,
  COALESCE((SELECT jsonb_agg(s.payload||jsonb_build_object('price_group_count',sc.price_count,'store_offer_count',sc.offer_count,'price_group_variants',ls.variants) ORDER BY s.price_cents,s.merchant,s.offer_id) FROM stores s JOIN store_counts sc USING(model_id,merchant) JOIN low_summary ls USING(model_id,merchant) WHERE s.model_id=p.model_id),'[]'::jsonb) stores
  FROM page p JOIN cheapest c USING(model_id) LEFT JOIN promotions pr USING(model_id) ORDER BY p.position`,q.params);
