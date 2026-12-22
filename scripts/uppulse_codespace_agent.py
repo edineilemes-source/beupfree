@@ -66,7 +66,7 @@ def parse(action,body):
  if action=="AUDITAR_CARDS_MULTILOJA":
   if not isinstance(d,dict) or set(d)!={"offset"} or type(d["offset"]) is not int or not 0<=d["offset"]<=10000:raise ValueError("MODEL_MULTISTORE_SCOPE")
   return d
- if action=="CAPTURAR_HISTORICO_MODELOS":
+ if action in {"CAPTURAR_HISTORICO_MODELOS","HOMOLOGAR_MODELOS"}:
   if not isinstance(d,dict) or set(d)!={"commit","confirm"} or d.get("confirm")!="CAPTURE_PRIVATE_HISTORY" or not isinstance(d.get("commit"),str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("MODEL_CAPTURE_EXPLICIT_APPROVAL")
   return d
  if action=="PREVIEW_MODELOS_NETSHOES":
@@ -753,7 +753,25 @@ def audit_model_candidates(sha,offset):
    report["rows"].pop()
  finally:shutil.rmtree(path,ignore_errors=True)
 
+def homologate_models(sha):
+ # Fixed sequence; never stop managed 5017 before a complete new receipt.
+ captured=capture_private_models(sha)
+ receipt=json.loads((S/"model-index-receipt.json").read_text())
+ idx=receipt.get("modelIndex") or {}
+ snapshot_id=idx.get("snapshotId","")
+ if receipt.get("commit")!=sha or receipt.get("missingProducts")!=0 or not re.fullmatch(r"[a-f0-9]{64}",snapshot_id) or not receipt.get("candidateValidation"):
+  raise RuntimeError("MODEL_HOMOLOGATION_RECEIPT")
+ if own(5017):
+  stop(5017)
+  for _ in range(30):
+   if not cmd(["ss","-ltnH","sport","=",":5017"],check=False):break
+   time.sleep(1)
+  else:raise RuntimeError("MODEL_HOMOLOGATION_PORT_BUSY")
+ preview=serve(sha,5017,"basic",MAIN_BRANCH,rakuten=True,model_snapshot=snapshot_id)
+ return captured+"; "+preview
+
 def execute(action,args):
+ if action=="HOMOLOGAR_MODELOS":return homologate_models(args["commit"])
  if action=="RECUPERAR_BANCOS":return "Local PostgreSQL recovery: "+json.dumps(recover_databases(),sort_keys=True)
  if action=="AUDITAR_CANDIDATOS_MODELOS":return audit_model_candidates(args["commit"],args["offset"])
  if action=="AUDITAR_CARDS_MULTILOJA":return audit_multistore_cards(args["offset"])
@@ -1018,7 +1036,7 @@ def cycle(fast=False):
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","AUDITAR_CARDS_MULTILOJA","AUDITAR_CANDIDATOS_MODELOS","RECUPERAR_BANCOS"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","AUDITAR_CARDS_MULTILOJA","AUDITAR_CANDIDATOS_MODELOS","RECUPERAR_BANCOS","HOMOLOGAR_MODELOS"}:continue
   # Only consumer preview 5015 (read-only) and read-only diagnostics
   # bypass the commercial lane. Curadoria 5013 remains serialized.
   body=issue_body(item)
