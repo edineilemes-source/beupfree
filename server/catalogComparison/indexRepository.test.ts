@@ -37,7 +37,7 @@ test("page groups globally by model and ranks max confirmed discount independent
  const fallback={listProducts:async()=>[],countProducts:async()=>0,getFacets:async()=>({}),getProduct:async()=>[],getOffer:async()=>null};
  const repo=new PgModelIndexRepository(database,"a".repeat(64),fallback,false);
  const items=await repo.listProducts({page:2,pageSize:21,sort:"discount-desc"});assert.equal(items.length,1);assert.equal(items[0].model_offer_count,2);
- assert.match(queries[0],/GROUP BY model_id/);assert.match(queries[0],/max\(discount\) best_discount/);assert.match(queries[0],/min\(price_cents\) lowest/);assert.match(queries[0],/LIMIT \$\d+ OFFSET \$\d+/);
+ assert.match(queries[0],/GROUP BY model_id/);assert.match(queries[0],/page_offers AS MATERIALIZED/);assert.doesNotMatch(queries[0],/matched AS MATERIALIZED \(SELECT \*/);assert.match(queries[0],/max\(discount\) best_discount/);assert.match(queries[0],/min\(price_cents\) lowest/);assert.match(queries[0],/LIMIT \$\d+ OFFSET \$\d+/);
  assert.equal(await repo.countProducts({}),1);
 });
 
@@ -57,8 +57,8 @@ test("conservative source model and cross-store GTIN evidence; versions and unkn
  b.color="Rosa";b.colors=["Rosa"];b.colorFamilyIds=["rosa"];
  const other=make(n,"other","Nike Pegasus 40 Feminino Preto");other.colorFamilyIds=["preto"];
  let rows=buildModelIndex([a,b,other],new Map());
- assert.equal(rows[0].modelId,rows[1].modelId);assert.equal(rows[0].payload.model_evidence,"SOURCE_MODEL");
- assert.notEqual(rows[0].modelId,rows[2].modelId);
+ assert.equal(rows[0].modelId,rows[1].modelId);assert.equal(rows[0].payload.model_evidence,"EXACT_COMPILER_MODEL");
+ assert.equal(rows[0].modelId,rows[2].modelId);
  const prefix="0789123456789";let sum=0;for(let i=0;i<13;i++)sum+=Number(prefix[i])*(i%2===0?3:1);const gtin=prefix+((10-sum%10)%10);
  a.gtin=gtin;other.gtin=gtin;
  rows=buildModelIndex([a,b,other],new Map());assert.equal(new Set(rows.map(r=>r.modelId)).size,1);assert.equal(rows[0].payload.model_evidence,"CORROBORATED_MODEL");
@@ -90,4 +90,19 @@ test("candidate audit ranks unreviewed common models without treating demographi
  const ranked=rankModelCandidates([a,b,c,d,reviewed]);
  assert.deepEqual(ranked,[{name:"Nike Pegasus 40",brand:"Nike",gender:"FEMININO",ageGroup:"ADULTO",stores:["Dafiti BR","Netshoes"],cards:2,offers:5}]);
  assert.deepEqual(rankModelCandidates([a,{...b,modelId:"a"}]),[]);
+});
+
+test("new independently supplied exact compiler models join the same card, prices and links remain variant-specific",()=>{
+ const a={...n,name:"Tênis Nike Pegasus 40 Feminino - Preto",affiliateUrl:"https://example.com/a"};
+ const b={...d,name:"Tênis Nike Pegasus 40 Feminino - Rosa",color:"Rosa",colors:["Rosa"],colorFamilyIds:["rosa"],size:38,sizes:["38"],affiliateUrl:"https://example.com/b"};
+ const extra={...b,productId:"extra",productKey:"extra",offerId:"extra",offerKey:"extra",variantKey:"extra",size:39,sizes:["39"],priceCents:42990};
+ const rows=buildModelIndex([a,b,extra],new Map());
+ assert.equal(new Set(rows.map(r=>r.modelId)).size,1);
+ assert.equal(rows[0].payload.model_evidence,"EXACT_COMPILER_MODEL");
+ assert.equal(rows[0].payload.affiliate_url,"https://example.com/a");
+ assert.equal(rows[1].payload.affiliate_url,"https://example.com/b");
+ assert.equal(rows[2].priceCents,42990);
+ assert.equal(buildModelIndex([a,b],new Map())[0].modelId,rows[0].modelId);
+ const version={...b,name:"Tênis Nike Pegasus 40 GTX Feminino - Rosa"};
+ assert.notEqual(buildModelIndex([a,version],new Map())[0].modelId,buildModelIndex([a,version],new Map())[1].modelId);
 });

@@ -89,7 +89,6 @@ export function assignCandidateEvidence(inputs:Input[]){
   if(key===undefined){
    const p=discoverV3(o);
    key=p.decision==="ELIGIBLE"&&p.proposalKind==="TITLE_HYPOTHESIS"&&p.brand===i.brand&&p.proposal?JSON.stringify([p.brand,p.proposal,o.gender,o.ageGroup]):null;
-   if(key&&!reviewKeys.has(key))key=null;
    cache.set(ck,key);
   }
   if(key)keys.set(i,key);
@@ -123,5 +122,50 @@ export function assignCandidateEvidence(inputs:Input[]){
   for(const card of component)for(const row of byCard.get(card)!)row.identity=identity;
   confirmed.add(key);mergedCards+=component.length-1;
  }
- return {reviewed:reviewKeys.size,corroborated:confirmed.size,unconfirmed:reviewKeys.size-confirmed.size,mergedCards};
+ return {reviewed:reviewKeys.size,corroborated:[...confirmed].filter(k=>reviewKeys.has(k)).length,unconfirmed:reviewKeys.size-[...confirmed].filter(k=>reviewKeys.has(k)).length,mergedCards};
+}
+
+/** Exact independently supplied model titles: conservative presentation identity
+ * for the entire catalog, not a commercial Master membership or SKU equality.
+ * The strict parser and the V3 compiler must independently agree; unknown
+ * demographics, ambiguous model titles, and conflicting GTINs stay separate. */
+export function assignExactCompilerModels(inputs:Input[]){
+ const cards=new Map<string,Input[]>(),gtins=new Map<string,Input[]>();
+ const groups=new Map<string,{name:string;rows:Input[]}>(),keys=new Map<Input,string>();
+ const cache=new Map<string,{key:string;name:string}|null>();
+ for(const i of inputs){
+  const o=i.offer;const rows=cards.get(i.identity.key)??[];rows.push(i);cards.set(i.identity.key,rows);
+  if(validCanonicalGtin(o.gtin)){const rows=gtins.get(o.gtin)??[];rows.push(i);gtins.set(o.gtin,rows)}
+  if(!["SOURCE_ONLY","SOURCE_MODEL"].includes(i.identity.evidence)||o.verifiedMaster)continue;
+  const ck=JSON.stringify([o.name,o.brand,o.merchant,o.gender,o.ageGroup,o.style,o.universe,o.activities,o.color,o.colorFamilyIds,o.size,o.sizes,o.colors]);
+  let c=cache.get(ck);
+  if(c===undefined){
+   const strict=strictModelTitle(o,i.brand),compiled=discoverV3(o);
+   // Exact agreement preserves technical suffixes; football surfaces require
+   // explicit review or GTIN corroboration, never a generic surface inference.
+   const sports=compiled.sports;
+   c=strict&&compiled.proposalKind==="TITLE_HYPOTHESIS"&&compiled.proposal&&
+    fold(strict.name)===fold(compiled.proposal)&&sports.length===1&&!sports[0].startsWith("Futebol")
+    ?{key:JSON.stringify([strict.key,sports[0]]),name:strict.name}:null;
+   cache.set(ck,c);
+  }
+  if(c){keys.set(i,c.key);const g=groups.get(c.key)??{name:c.name,rows:[]};g.rows.push(i);groups.set(c.key,g)}
+ }
+ const blocked=new Set<string>();
+ for(const rows of cards.values()){
+  const k=keys.get(rows[0]);
+  if(!k||rows.some(r=>keys.get(r)!==k))for(const r of rows){const key=keys.get(r);if(key)blocked.add(key)}
+ }
+ for(const rows of gtins.values()){
+  const first=keys.get(rows[0]);
+  const sizes=new Set(rows.flatMap(r=>r.offer.size===null?[]:[r.offer.size]));
+  const colors=rows.map(r=>r.offer.colorFamilyIds??[]).filter(c=>c.length);
+  if(!first||rows.some(r=>keys.get(r)!==first)||sizes.size>1||colors.some(a=>colors.some(b=>!a.some(c=>b.includes(c)))))
+   for(const r of rows){const k=keys.get(r);if(k)blocked.add(k)}
+ }
+ for(const [key,g] of groups){
+  if(blocked.has(key)||new Set(g.rows.map(r=>r.offer.merchant)).size<2||new Set(g.rows.map(r=>source(r.offer))).size<2)continue;
+  const identity:ModelIdentity={key:JSON.stringify(["exact-compiler-model",key]),name:g.name,evidence:"EXACT_COMPILER_MODEL"};
+  for(const r of g.rows)r.identity=identity;
+ }
 }

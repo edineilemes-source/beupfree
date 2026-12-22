@@ -18,7 +18,7 @@ export type ModelFilter={merchants?:string[];sizes?:number[];colors?:string[];ge
 export const offerIdentity=(o:Pick<ModelOffer,"provider"|"merchantKey"|"variantKey"|"offerKey">)=>JSON.stringify([o.provider,o.merchantKey,o.variantKey,o.offerKey]);
 const money=(n:number)=>Number.isSafeInteger(n)&&n>0&&n<=9999999999;
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
-export type ModelIdentity={key:string;name:string;evidence:"SOURCE_ONLY"|"REVIEWED_MODEL"|"CURRENT_MASTER"|"SOURCE_MODEL"|"CORROBORATED_MODEL"};
+export type ModelIdentity={key:string;name:string;evidence:"SOURCE_ONLY"|"REVIEWED_MODEL"|"CURRENT_MASTER"|"SOURCE_MODEL"|"CORROBORATED_MODEL"|"EXACT_COMPILER_MODEL"};
 export function modelIdentity(o:ModelOffer):ModelIdentity{
  // Reviewed exact seed permits a presentation-level model comparison, NOT
  // a Master assignment or proof that two colours/SKUs are equivalent.
