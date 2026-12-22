@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.8"
+VERSION="1.5.9"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -57,7 +57,7 @@ def parse(action,body):
   return {}
  try:d=json.loads(body)
  except (TypeError,ValueError):raise ValueError("BAD_JSON")
- if action in {"PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES"}:
+ if action in {"PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","MEDIR_VITRINE_MODELOS"}:
   if not isinstance(d,dict) or set(d)!={"commit"} or not isinstance(d["commit"],str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("NETSHOES_PREVIEW_SHA")
   return d
  if action=="AUDITAR_CANDIDATOS_MODELOS":
@@ -600,6 +600,89 @@ def measure_netshoes_preview(sha):
   with ThreadPoolExecutor(max_workers=4) as pool:batch=list(pool.map(request,[q]*4))
   results.append({"first":first,"repeat":second,"parallel4":batch})
  return "Netshoes API latency (loopback, no external links): "+json.dumps({"commit":sha,"queries":results,"concurrency":4,"requests":18,"dbWrites":0})
+
+# Only fixed GETs, from the same local managed preview; no affiliate clicks.
+def model_measure_http(query):
+ from urllib.request import build_opener,HTTPRedirectHandler,ProxyHandler
+ class NoRedirect(HTTPRedirectHandler):
+  def redirect_request(self,*args,**kwargs):return None
+ start=time.monotonic()
+ with build_opener(ProxyHandler({}),NoRedirect()).open("http://127.0.0.1:5017/api/products?"+query,timeout=15) as res:
+  if res.status!=200:raise RuntimeError("MODEL_MEASURE_HTTP")
+  raw=res.read(4*1024*1024+1)
+  if len(raw)>4*1024*1024:raise RuntimeError("MODEL_MEASURE_SIZE")
+  data=json.loads(raw)
+  metrics={k:int(v) for k,v in re.findall(r"(list|count|facets);dur=([0-9]{1,8})",res.headers.get("Server-Timing",""))}
+ return data,{"ms":round((time.monotonic()-start)*1000),"bytes":len(raw),**metrics}
+
+def model_measure_sample(kind,data,expected):
+ if not isinstance(data,dict) or type(data.get("total")) is not int or not 0<data["total"]<=expected:
+  raise RuntimeError("MODEL_MEASURE_TOTAL")
+ if kind in ("home","facets","store","filter"):
+  if data.get("catalogSource")!="operational" or data.get("demonstrative") is not False:raise RuntimeError("MODEL_MEASURE_RESPONSE")
+  if kind in ("home","facets") and data["total"]!=expected:raise RuntimeError("MODEL_MEASURE_COUNT")
+ if kind=="facets":
+  f=data.get("facets")
+  if not isinstance(f,dict) or len(f.get("brands",[]))!=37 or len(f.get("modalidades",[]))!=21:raise RuntimeError("MODEL_MEASURE_FACETS")
+ elif kind in ("detail","options"):
+  field="groups" if kind=="detail" else "options"
+  if not isinstance(data.get(field),list) or not data[field]:raise RuntimeError("MODEL_MEASURE_DETAIL")
+ else:
+  products=data.get("products")
+  if not isinstance(products,list) or not 0<len(products)<=21 or any(not isinstance(p,dict) or not isinstance(p.get("modelComparison"),dict) for p in products):raise RuntimeError("MODEL_MEASURE_CARDS")
+  if len({p.get("id") for p in products})!=len(products):raise RuntimeError("MODEL_MEASURE_DUPLICATES")
+
+def model_measure_stats(records):
+ import math
+ values=sorted(r["ms"] for r in records if r is not None)
+ if not values:return {"n":len(records),"errors":len(records)}
+ percentile=lambda p:values[max(0,math.ceil(len(values)*p)-1)]
+ return {"n":len(records),"errors":len(records)-len(values),"p50":percentile(.5),"p95":percentile(.95),"max":values[-1]}
+
+def measure_model_preview(sha):
+ from concurrent.futures import ThreadPoolExecutor
+ d=own(5017)
+ if not d or d.get("commit")!=sha:raise RuntimeError("MODEL_MEASURE_SHA_NOT_RUNNING")
+ receipt=json.loads((S/"model-index-receipt.json").read_text())
+ idx=receipt.get("modelIndex") or {}
+ count=idx.get("models")
+ if receipt.get("commit")!=sha or receipt.get("missingProducts")!=0 or type(count) is not int or not 0<count<=2000000 or not re.fullmatch(r"[a-f0-9]{64}",idx.get("snapshotId","")):raise RuntimeError("MODEL_MEASURE_RECEIPT")
+ def request(kind,query):
+  if (own(5017) or {}).get("commit")!=sha:raise RuntimeError("MODEL_MEASURE_SHA_CHANGED")
+  result,metrics=model_measure_http(query)
+  model_measure_sample(kind,result,count)
+  return result,metrics
+ queries={"home":"view=products&limit=21","facets":"view=facets&limit=21","store":"view=products&limit=21&merchant=Netshoes","filter":"view=products&limit=21&q=Nike%20Revolution%208&genero=feminino&tamanho=37"}
+ first,home=request("home",queries["home"])
+ model_id=first["products"][0].get("id","")
+ if not re.fullmatch(r"[a-f0-9]{64}",model_id):raise RuntimeError("MODEL_MEASURE_ID")
+ queries["detail"]="view=model-price-groups&modelId="+model_id
+ queries["options"]="view=model-options&modelId="+model_id
+ baseline={"home":home}
+ for kind,q in queries.items():
+  if kind!="home":baseline[kind]=request(kind,q)[1]
+ repeated={kind:request(kind,q)[1] for kind,q in queries.items()}
+ def run(kind):
+  try:return request(kind,queries[kind])[1]
+  except Exception:return None # sanitized error count, no private URL or body
+ stages=[]
+ # Two waves per stage; refuse to escalate if overloaded or any GET fails.
+ for concurrency in (4,10,25): # larger load requires capacity review
+  jobs=[list(queries)[i%len(queries)] for i in range(concurrency*2)]
+  with ThreadPoolExecutor(max_workers=concurrency) as pool:records=list(pool.map(run,jobs))
+  stats={"concurrency":concurrency,**model_measure_stats(records)}
+  stages.append(stats)
+  if stats["errors"] or stats.get("p95",0)>5000:break
+ # Explicitly compare the shared local dependency to the immutable lock; do not
+ # install dependencies or claim the running preview has the locked version.
+ try:
+  path=pathlib.Path(d["path"])
+  expected=json.loads((path/"package-lock.json").read_text())["packages"]["node_modules/htmlparser2"]["version"]
+  installed=json.loads((path/"node_modules/htmlparser2/package.json").read_text())["version"]
+  dependency={"htmlparser2Match":installed==expected}
+ except (OSError,KeyError,ValueError,TypeError):dependency={"htmlparser2Match":None}
+ return "Private model API latency: "+json.dumps({"commit":sha,"snapshot":idx["snapshotId"],"models":count,"firstObserved":baseline,"repeat":repeated,"stages":stages,"dependency":dependency,"dbWrites":0,"published":0},separators=(",",":"))
+
 # Sanitized diagnostics from the pinned history script only. Never forward stderr.
 MODEL_CAPTURE_PHASES={"VALIDATE_SCOPE","READ_AWIN","READ_RAKUTEN","MEMBERSHIPS_AWIN","MEMBERSHIPS_RAKUTEN","BUILD_INDEX","VERIFY_COVERAGE","BUILD_BATCH","CONNECT_HISTORY","VERIFY_DESTINATION","APPEND_AWIN","APPEND_RAKUTEN","PERSIST_INDEX","COMMIT_HISTORY"}|{"CHECK_DISK","VERIFY_STATE","VERIFY_CONTAINER","START_CONTAINER","WAIT_READY","VERIFY_DATABASE","VERIFY_ROLES","REVOKE_DEFAULT","INSTALL_SCHEMA","GRANT_ROLES","RUN_CAPTURE","CHECK_RESULT"}
 MODEL_CAPTURE_CODES={"SQL_ERROR","NODE_ERROR","ECONNREFUSED","ETIMEDOUT","ECONNRESET","ENOMEM","ENOSPC","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_DATABASE_SCOPE","MODEL_CAPTURE_SHA","PRICE_HISTORY_EMPTY_SOURCE","PRICE_BATCH_INVALID","PRICE_BATCH_TIME","PRICE_BATCH_CONFLICT","PRICE_BATCH_HASH","PRICE_BATCH_REPLAY_CONFLICT","PRICE_OBSERVATION_INVALID","PRICE_OBSERVATION_REVIEW","MODEL_INDEX_DUPLICATE_OFFER","MODEL_INDEX_EMPTY","MODEL_INDEX_INVALID","MODEL_INDEX_COUNT","PRICE_HISTORY_DESTINATION_IDENTITY"}|{"PRICE_HISTORY_DISK_RESERVE","PRICE_HISTORY_PRIVATE_PERMISSIONS","PRICE_HISTORY_UNOWNED_RESOURCE","PRICE_HISTORY_STATE","PRICE_HISTORY_VOLUME_OWNER","PRICE_HISTORY_CONTAINER_OWNER","PRICE_HISTORY_SOURCE_FINGERPRINT","PRICE_HISTORY_ENV","PRICE_HISTORY_CONTAINER_SCOPE","PRICE_HISTORY_NOT_READY","PRICE_HISTORY_DATABASE_SCOPE","PRICE_HISTORY_ROLE","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_RESULT","PRICE_HISTORY_COMMAND_FAILED","PRICE_HISTORY_CAPTURE_FAILED"}|{"COMMAND_TIMEOUT","OS_ERROR","UNCLASSIFIED","CHILD_SIGKILL","CHILD_SIGABRT"}
@@ -779,6 +862,7 @@ def execute(action,args):
  if action=="PREVIEW_MODELOS_NETSHOES":return serve(args["commit"],5017,"basic",MAIN_BRANCH,rakuten=True,model_snapshot=args["snapshot"])
  if action=="AUDITAR_NUMERACAO_NETSHOES":return audit_netshoes_size(args["commit"])
  if action=="MEDIR_VITRINE_NETSHOES":return measure_netshoes_preview(args["commit"])
+ if action=="MEDIR_VITRINE_MODELOS":return measure_model_preview(args["commit"])
  if action=="AUDITAR_MASTER_NETSHOES":return audit_netshoes_master(args["commit"])
  if action=="ATUALIZAR_PRECOS_AWIN_CLONE":
   container,host,port,database,user,_,_,_=catalog_database()
@@ -1036,7 +1120,7 @@ def cycle(fast=False):
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","AUDITAR_CARDS_MULTILOJA","AUDITAR_CANDIDATOS_MODELOS","RECUPERAR_BANCOS","HOMOLOGAR_MODELOS"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","MEDIR_VITRINE_MODELOS","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","AUDITAR_CARDS_MULTILOJA","AUDITAR_CANDIDATOS_MODELOS","RECUPERAR_BANCOS","HOMOLOGAR_MODELOS"}:continue
   # Only consumer preview 5015 (read-only) and read-only diagnostics
   # bypass the commercial lane. Curadoria 5013 remains serialized.
   body=issue_body(item)
