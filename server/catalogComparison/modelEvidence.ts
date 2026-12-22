@@ -1,5 +1,5 @@
 import type {ModelIdentity,ModelOffer} from "./modelCards";
-import {evaluateV3} from "../../shared/product-knowledge/compilerV3";
+import {evaluateV3,discoverV3} from "../../shared/product-knowledge/compilerV3";
 type Input={offer:ModelOffer;identity:ModelIdentity;brand:string};
 const fold=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ");
 const escape=(s:string)=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
@@ -73,4 +73,55 @@ export function assignEvidenceModels(inputs:Input[]){
    for(const r of rows)r.identity={key:JSON.stringify(["source-model",id,key]),name:g.name,evidence:"SOURCE_MODEL"};
   }
  }
+}
+
+/** Frozen research queue #311, #313–322: 85 hypotheses, not Master assignments. */
+const reviewKeys=new Set([["Penalty","Penalty Matis XXI · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Penalty","Penalty Matis XXI · Futebol de Salão (Futsal)","MASCULINO","INFANTIL"],["Puma","Puma Flyer Runner V","UNISSEX","INFANTIL"],["Umbro","Umbro Class Neo · Futebol Society","UNISSEX","INFANTIL"],["Puma","Puma Attacanto II Tt · Futebol Society","UNISSEX","INFANTIL"],["Nike","Nike Flex Runner 4","UNISSEX","INFANTIL"],["Nike","Nike Cosmic Runner","UNISSEX","INFANTIL"],["Penalty","Penalty Matis XXI · Futebol Society","UNISSEX","INFANTIL"],["Joma","Joma Top Flex · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Penalty","Penalty RX Locker Y-3 · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Class Footballer · Futebol de Campo","UNISSEX","INFANTIL"],["Umbro","Umbro Pro 5 · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Adamant Top Speed · Futebol Society","UNISSEX","INFANTIL"],["Penalty","Penalty RX Locker Y-3 · Futebol Society","UNISSEX","INFANTIL"],["Umbro","Umbro Adamant Top Speed · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Invictus JR · Futebol de Salão (Futsal)","MASCULINO","INFANTIL"],["Umbro","Umbro Invictus · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Kick · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Asics","Asics Novablast 5 Gs","UNISSEX","INFANTIL"],["Umbro","Umbro Class Neo · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Ultimate · Futebol Society","UNISSEX","INFANTIL"],["Umbro","Umbro Ux · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Techno II · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Penalty","Penalty Max 200 Y-1 · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Penalty","Penalty Matis XXI · Futebol Society","MASCULINO","INFANTIL"],["Umbro","Umbro Class Footballer · Futebol Society","UNISSEX","INFANTIL"],["Penalty","Penalty Se7e XXI · Futebol Society","UNISSEX","INFANTIL"],["Nike","Nike V5 Runner","UNISSEX","INFANTIL"],["Penalty","Penalty RX Locker Y-3 · Futebol de Salão (Futsal)","MASCULINO","INFANTIL"],["Umbro","Umbro Class Footballer · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Kick · Futebol Society","UNISSEX","INFANTIL"],["Umbro","Umbro Velocita · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Fast II · Futebol Society","UNISSEX","INFANTIL"],["Nike","Nike Star Runner 5","UNISSEX","INFANTIL"],["Nike","Nike Cosmic Runner Se 3","UNISSEX","INFANTIL"],["Umbro","Umbro Invictus · Futebol Society","UNISSEX","INFANTIL"],["Nike","Nike Cosmic Runner Se 2","UNISSEX","INFANTIL"],["Umbro","Umbro Mutant · Futebol Society","UNISSEX","INFANTIL"],["Adidas","Adidas F50 Club · Futebol Society","UNISSEX","INFANTIL"],["Penalty","Penalty Bravo Y-4 · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Puma","Puma Future 9 Play · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Penalty","Penalty Classic Y-1 · Futebol de Campo","UNISSEX","INFANTIL"],["Umbro","Umbro Ultimate · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Nike","Nike Cosmic Runner Swoosh","UNISSEX","INFANTIL"],["Penalty","Penalty Bravo Y-4 · Futebol de Campo","UNISSEX","INFANTIL"],["Puma","Puma Flyer Runner V Ps","UNISSEX","INFANTIL"],["Puma","Puma Flyer Lite 3","UNISSEX","INFANTIL"],["Penalty","Penalty Tornado · Futebol Society","UNISSEX","INFANTIL"],["Umbro","Umbro Invictus JR · Futebol Society","MASCULINO","INFANTIL"],["Umbro","Umbro Ux · Futebol Society","UNISSEX","INFANTIL"],["Penalty","Penalty Tornado Y-2 · Futebol Society","UNISSEX","INFANTIL"],["Puma","Puma Ultra 6 Play · Futebol Society","UNISSEX","INFANTIL"],["Umbro","Umbro Fast II · Futebol de Campo","UNISSEX","INFANTIL"],["Joma","Joma Evolution · Futebol Society","UNISSEX","INFANTIL"],["Umbro","Umbro Ux · Futebol de Campo","UNISSEX","INFANTIL"],["Adidas","Adidas F50 Club · Futebol de Campo","UNISSEX","INFANTIL"],["Joma","Joma Top Flex JR · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Adidas","Adidas F50 League · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Adidas","Adidas Predator Essentials · Futebol Society","UNISSEX","INFANTIL"],["Puma","Puma Ultra 6 Play · Futebol de Salão (Futsal)","MASCULINO","INFANTIL"],["Umbro","Umbro Invictus · Futebol de Campo","UNISSEX","INFANTIL"],["Umbro","Umbro Class Neo · Futebol de Campo","UNISSEX","INFANTIL"],["Penalty","Penalty Matis Turbo · Futebol Society","UNISSEX","INFANTIL"],["Umbro","Umbro Brave · Futebol de Campo","UNISSEX","INFANTIL"],["Umbro","Umbro Domain · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Joma","Joma Top Flex JR · Futebol Society","MASCULINO","INFANTIL"],["Olympikus","Olympikus Acqua","MASCULINO","INFANTIL"],["Penalty","Penalty Brasil 70 Pro Y-1 · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Techno II · Futebol de Campo","UNISSEX","INFANTIL"],["Penalty","Penalty Max 400 Y-1 · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Puma","Puma Flyer Runner Mesh V Ps Bdp","UNISSEX","INFANTIL"],["Umbro","Umbro Neo Striker · Futebol de Salão (Futsal)","MASCULINO","INFANTIL"],["Umbro","Umbro Heatmap · Futebol Society","MASCULINO","INFANTIL"],["Umbro","Umbro Ultimate JR Dia Los Muertos · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Penalty","Penalty Matis · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Umbro","Umbro Pro 5 Kintsugi · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Joma","Joma Top Flex JR · Futebol de Salão (Futsal)","MASCULINO","INFANTIL"],["Mizuno","Mizuno Regent As · Futebol Society","UNISSEX","INFANTIL"],["Umbro","Umbro Class Neo · Futebol Society","MASCULINO","INFANTIL"],["Puma","Puma Ultra 6 Play FG AG · Futebol de Campo","UNISSEX","INFANTIL"],["Umbro","Umbro Class Neo · Futebol de Campo","MASCULINO","INFANTIL"],["Olympikus","Olympikus Perfect 3","FEMININO","INFANTIL"],["Mizuno","Mizuno Regent IN · Futebol de Salão (Futsal)","UNISSEX","INFANTIL"],["Puma","Puma Ultra 6 Play Tt · Futebol Society","UNISSEX","INFANTIL"],["Puma","Puma Pounce Lite","UNISSEX","INFANTIL"]].map(k=>JSON.stringify(k)));
+export function assignCandidateEvidence(inputs:Input[]){
+ const byCard=new Map<string,Input[]>(),byGtin=new Map<string,Input[]>(),keys=new Map<Input,string>(),cache=new Map<string,string|null>();
+ for(const i of inputs){
+  const o=i.offer;
+  const card=byCard.get(i.identity.key)??[];card.push(i);byCard.set(i.identity.key,card);
+  if(validCanonicalGtin(o.gtin)){const g=byGtin.get(o.gtin)??[];g.push(i);byGtin.set(o.gtin,g)}
+  if(!["SOURCE_ONLY","SOURCE_MODEL"].includes(i.identity.evidence)||o.verifiedMaster||!o.gender||!o.ageGroup)continue;
+  const ck=JSON.stringify([o.name,o.brand,o.merchant,o.style,o.universe,o.activities,o.colors,o.sizes,o.gender,o.ageGroup]);
+  let key=cache.get(ck);
+  if(key===undefined){
+   const p=discoverV3(o);
+   key=p.decision==="ELIGIBLE"&&p.proposalKind==="TITLE_HYPOTHESIS"&&p.brand===i.brand&&p.proposal?JSON.stringify([p.brand,p.proposal,o.gender,o.ageGroup]):null;
+   if(key&&!reviewKeys.has(key))key=null;
+   cache.set(ck,key);
+  }
+  if(key)keys.set(i,key);
+ }
+ // Do not split cards previously determined by supplier grouping.
+ const eligible=new Map<string,string>();
+ for(const [card,rows] of byCard){
+  const key=keys.get(rows[0]);if(key&&rows.every(r=>keys.get(r)===key))eligible.set(card,key);
+ }
+ // Every occurrence of an anchoring GTIN must agree. No title-only join,
+ // no link, price, color or size copying; only change the presentation key.
+ const edges=new Map<string,Set<string>>();
+ const add=(a:string,b:string)=>{const s=edges.get(a)??new Set<string>();s.add(b);edges.set(a,s)};
+ for(const rows of byGtin.values()){
+  const key=eligible.get(rows[0].identity.key);
+  if(!key||rows.some(r=>eligible.get(r.identity.key)!==key))continue;
+  const signature=(r:Input)=>JSON.stringify([r.brand,r.offer.gender,r.offer.ageGroup,r.offer.style,[...(r.offer.activities??[])].sort(),r.offer.size,[...(r.offer.colorFamilyIds??[])].sort()]);
+  if(rows.some(r=>r.offer.size===null||!r.offer.colorFamilyIds?.length||signature(r)!==signature(rows[0])))continue;
+  if(new Set(rows.map(r=>r.offer.merchant)).size<2||new Set(rows.map(r=>source(r.offer))).size<2)continue;
+  const cards=[...new Set(rows.map(r=>r.identity.key))];
+  for(const a of cards)for(const b of cards)if(a!==b)add(a,b);
+ }
+ const confirmed=new Set<string>(),seen=new Set<string>();let mergedCards=0;
+ for(const start of edges.keys()){
+  if(seen.has(start))continue;
+  const component:string[]=[],stack=[start];
+  while(stack.length){const a=stack.pop()!;if(seen.has(a))continue;seen.add(a);component.push(a);for(const b of edges.get(a)??[])stack.push(b)}
+  if(component.length<2)continue;
+  const key=eligible.get(start)!;const [,name]=JSON.parse(key) as string[];
+  const identity:ModelIdentity={key:JSON.stringify(["candidate-corroborated",key,component.sort()]),name,evidence:"CORROBORATED_MODEL"};
+  for(const card of component)for(const row of byCard.get(card)!)row.identity=identity;
+  confirmed.add(key);mergedCards+=component.length-1;
+ }
+ return {reviewed:reviewKeys.size,corroborated:confirmed.size,unconfirmed:reviewKeys.size-confirmed.size,mergedCards};
 }
