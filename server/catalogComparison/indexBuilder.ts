@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {modelIdentity,offerIdentity,type ModelOffer,type ModelIdentity} from "./modelCards";
-import {assignEvidenceModels} from "./modelEvidence";
+import {assignEvidenceModels,assignCandidateEvidence} from "./modelEvidence";
 import {findSelectedBrandFromField} from "../../shared/product-knowledge/brand-policy";
 import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../../shared/demographicTaxonomy";
 import {COLOR_TAXONOMY_VERSION} from "../../shared/colorTaxonomy";
@@ -34,7 +34,7 @@ export function assignNetshoesGroups(offers:ModelOffer[]){
  }
 }
 type Memberships=Map<string,{id:string;canonicalName:string}>;
-export function buildModelIndex(offers:ModelOffer[],memberships:Memberships){
+export function buildModelIndex(offers:ModelOffer[],memberships:Memberships,onCandidateValidation?:(result:ReturnType<typeof assignCandidateEvidence>)=>void){
  assignNetshoesGroups(offers);
  const identities=new Map<string,ReturnType<typeof modelIdentity>>(),seen=new Set<string>();
  const inputs:{offer:ModelOffer;identity:ModelIdentity;brand:string}[]=[];
@@ -48,6 +48,7 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships){
   inputs.push({offer:o,identity,brand});
  }
  assignEvidenceModels(inputs);
+ const candidateValidation=assignCandidateEvidence(inputs);onCandidateValidation?.(candidateValidation);
  const rows=[];
  for(const {offer:o,identity,brand} of inputs){
   const modelId=hash(identity.key),name=identity.evidence==="SOURCE_ONLY"?identity.name:identity.name+(o.gender==="FEMININO"?" Feminino":o.gender==="MASCULINO"?" Masculino":" Unissex")+(o.ageGroup==="INFANTIL"?" Infantil":o.ageGroup==="BEBE"?" Bebê":"");

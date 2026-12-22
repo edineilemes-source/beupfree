@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.7"
+VERSION="1.5.8"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -52,7 +52,7 @@ def issue_body(item):
  trimmed=body.rstrip()
  return trimmed[:-len(ISSUE_FOOTER)] if trimmed.endswith(ISSUE_FOOTER) else body
 def parse(action,body):
- if action in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","AUDITAR_WORKTREE"}:
+ if action in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","AUDITAR_WORKTREE","RECUPERAR_BANCOS"}:
   if body.strip() not in ("","{}"):raise ValueError("STATUS_DOES_NOT_TAKE_ARGUMENTS")
   return {}
  try:d=json.loads(body)
@@ -66,7 +66,7 @@ def parse(action,body):
  if action=="AUDITAR_CARDS_MULTILOJA":
   if not isinstance(d,dict) or set(d)!={"offset"} or type(d["offset"]) is not int or not 0<=d["offset"]<=10000:raise ValueError("MODEL_MULTISTORE_SCOPE")
   return d
- if action=="CAPTURAR_HISTORICO_MODELOS":
+ if action in {"CAPTURAR_HISTORICO_MODELOS","HOMOLOGAR_MODELOS"}:
   if not isinstance(d,dict) or set(d)!={"commit","confirm"} or d.get("confirm")!="CAPTURE_PRIVATE_HISTORY" or not isinstance(d.get("commit"),str) or not re.fullmatch(r"[0-9a-f]{40}",d["commit"]):raise ValueError("MODEL_CAPTURE_EXPLICIT_APPROVAL")
   return d
  if action=="PREVIEW_MODELOS_NETSHOES":
@@ -155,6 +155,82 @@ def own(port):
   d=json.loads((S/("preview-"+str(port)+".json")).read_text())
   return d if process_stamp(d["pid"])==d["start"] and d["start"] else None
  except (OSError,ValueError,KeyError):return None
+
+# Fixed local recovery scope. Never create, remove, reconfigure or restart a
+# running container. Private stores must match their existing ownership state.
+RECOVERY_DATABASES={
+ "5436":("beupfree-catalog-pg17-audit",None,None,None,"uppulse_catalog"),
+ "5437":("beupfree-preproduction-pg17","beupfree-preproduction-pg17-data","com.uppulse.preproduction.owner","uppulse-preproduction-private","uppulse_preproduction"),
+ "5438":("beupfree-price-history-pg17","beupfree-price-history-pg17-data","com.uppulse.pricehistory.owner","uppulse-price-history-private","uppulse_price_history"),
+}
+RECOVERY_LOCK=threading.Lock()
+
+def recovery_inspect(kind,name):
+ data=json.loads(cmd(["docker",kind,"inspect",name],timeout=15))
+ if not isinstance(data,list) or len(data)!=1:raise RuntimeError("RECOVERY_RESOURCE_NOT_UNIQUE")
+ return data[0]
+
+def recovery_owner(directory):
+ import stat
+ root=pathlib.Path("/workspaces")/directory
+ for p,is_dir in ((root,True),(root/"state.json",False)):
+  st=p.lstat()
+  if st.st_uid!=os.getuid() or st.st_mode&0o077 or not (stat.S_ISDIR(st.st_mode) if is_dir else stat.S_ISREG(st.st_mode)):
+   raise RuntimeError("RECOVERY_PRIVATE_STATE")
+ owner=json.loads((root/"state.json").read_text()).get("owner")
+ if not isinstance(owner,str) or not re.fullmatch(r"[a-f0-9]{64}",owner):raise RuntimeError("RECOVERY_PRIVATE_OWNER")
+ return owner
+
+def recovery_scope(port):
+ name,volume,label,directory,database=RECOVERY_DATABASES[port]
+ c=recovery_inspect("container",name)
+ if c.get("Name")!="/"+name or c.get("HostConfig",{}).get("PortBindings",{}).get("5432/tcp")!=[{"HostIp":"127.0.0.1","HostPort":port}]:
+  raise RuntimeError("RECOVERY_CONTAINER_SCOPE_"+port)
+ mounts=[m for m in c.get("Mounts",[]) if m.get("Destination")=="/var/lib/postgresql/data"]
+ if len(mounts)!=1 or mounts[0].get("Type")!="volume" or not mounts[0].get("Name"):
+  raise RuntimeError("RECOVERY_VOLUME_SCOPE_"+port)
+ actual=mounts[0]["Name"]
+ if volume and actual!=volume:raise RuntimeError("RECOVERY_VOLUME_SCOPE_"+port)
+ if not volume and not actual.startswith("beupfree-catalog-pg17-"):raise RuntimeError("RECOVERY_VOLUME_SCOPE_"+port)
+ v=recovery_inspect("volume",actual)
+ if v.get("Name")!=actual or v.get("Driver")!="local":raise RuntimeError("RECOVERY_VOLUME_SCOPE_"+port)
+ if label:
+  owner=recovery_owner(directory)
+  if (c.get("Config",{}).get("Labels") or {}).get(label)!=owner or (v.get("Labels") or {}).get(label)!=owner:
+   raise RuntimeError("RECOVERY_OWNER_MISMATCH_"+port)
+ state=c.get("State",{})
+ if state.get("Status") not in {"running","exited"} or state.get("Paused") or state.get("Restarting"):
+  raise RuntimeError("RECOVERY_CONTAINER_STATE_"+port)
+ cid=c.get("Id","")
+ if not re.fullmatch(r"[a-f0-9]{64}",cid):raise RuntimeError("RECOVERY_CONTAINER_ID_"+port)
+ return cid,state.get("Status"),database
+
+def recover_databases():
+ with RECOVERY_LOCK:
+  # Validate all three existing resources before changing any runtime state.
+  scopes={port:recovery_scope(port) for port in RECOVERY_DATABASES}
+  result={}
+  for port,(cid,status,database) in scopes.items():
+   current=recovery_scope(port)
+   if current[0]!=cid:raise RuntimeError("RECOVERY_CONTAINER_CHANGED_"+port)
+   started=False
+   if current[1]!="running":
+    cmd(["docker","start",cid],timeout=60)
+    started=True
+   for _ in range(30):
+    p=subprocess.run(["docker","exec",cid,"pg_isready","-h","127.0.0.1","-U","postgres","-d",database],cwd=R,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
+    if p.returncode==0:break
+    time.sleep(2)
+   else:raise RuntimeError("RECOVERY_NOT_READY_"+port)
+   if port=="5436":
+    control=cmd(["docker","exec",cid,"pg_controldata","/var/lib/postgresql/data"],timeout=15)
+    if not re.search(r"Database system identifier:\s*7699654111778938913\b",control):raise RuntimeError("RECOVERY_AUDIT_FINGERPRINT")
+   result[port]={"ready":True,"started":started}
+  container,host,port,database,_,_,_,_=catalog_database()
+  if (container,host,port,database)!=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog"):
+   raise RuntimeError("RECOVERY_AUDIT_CATALOG")
+  return result
+
 def catalog_database():
  # No automatic start/stop/recreate. Validate the current live catalog before selecting a DB.
  candidates=("beupfree-catalog-pg17-audit","beupfree-recovery-postgres","beupfree-catalog-pg17")
@@ -236,6 +312,7 @@ def safe_tracking_account(data):
  return {"status":data["status"],**{k:data[k] for k in keys},"affiliateAccountVerified":data["affiliateAccountVerified"],"redirectVerified":False,"commissionVerified":False}
 def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False,model_snapshot=None):
  if model_snapshot and not rakuten:raise RuntimeError("MODEL_PREVIEW_SCOPE")
+ if model_snapshot and rakuten and branch==MAIN_BRANCH and port==5017:recover_databases()
  if rakuten and (branch!=MAIN_BRANCH or port!=5017):raise RuntimeError("NETSHOES_PREVIEW_SCOPE")
  if port==5017 and not rakuten:raise RuntimeError("NETSHOES_PREVIEW_REQUIRED")
  if port==5016 and branch!=MAIN_BRANCH:raise RuntimeError("MAIN_PREVIEW_BRANCH_REQUIRED")
@@ -536,6 +613,7 @@ def history_capture_failure(stdout):
  except (ValueError,TypeError,KeyError,AttributeError):return "MODEL_CAPTURE_EXECUTION_UNVERIFIED"
 
 def capture_private_models(sha):
+ recover_databases()
  container,host,port,database,_,_,_,_=catalog_database()
  if (container,host,port,database)!=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog"):raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
  path=snapshot(sha,MAIN_BRANCH)
@@ -550,6 +628,10 @@ def capture_private_models(sha):
   for field in ("expectedProducts","missingProducts","verifiedMemberships"):
    if type(data.get(field)) is not int or not 0<=data[field]<=2000000:raise RuntimeError("MODEL_CAPTURE_COUNTS")
   safe={"status":data["status"],"commit":sha,"expectedProducts":data["expectedProducts"],"missingProducts":data["missingProducts"],"verifiedMemberships":data["verifiedMemberships"],"sourceDbWrites":0,"published":0,"persisted":[]}
+  validation=data.get("candidateValidation")
+  if validation is not None:
+   if not isinstance(validation,dict) or set(validation)!={"reviewed","corroborated","unconfirmed","mergedCards"} or any(type(v) is not int or not 0<=v<=2000000 for v in validation.values()) or validation["reviewed"]!=85 or validation["corroborated"]+validation["unconfirmed"]!=85:raise RuntimeError("MODEL_CANDIDATE_VALIDATION_COUNTS")
+   safe["candidateValidation"]=validation
   for item in data.get("persisted",[]):
    if item.get("origin") not in ("awin-preview","rakuten-preview"):raise RuntimeError("MODEL_CAPTURE_ORIGIN")
    for k in ("observations","inserted","sourceRows","rejected","rejectedReferences"):
@@ -671,7 +753,26 @@ def audit_model_candidates(sha,offset):
    report["rows"].pop()
  finally:shutil.rmtree(path,ignore_errors=True)
 
+def homologate_models(sha):
+ # Fixed sequence; never stop managed 5017 before a complete new receipt.
+ captured=capture_private_models(sha)
+ receipt=json.loads((S/"model-index-receipt.json").read_text())
+ idx=receipt.get("modelIndex") or {}
+ snapshot_id=idx.get("snapshotId","")
+ if receipt.get("commit")!=sha or receipt.get("missingProducts")!=0 or not re.fullmatch(r"[a-f0-9]{64}",snapshot_id) or not receipt.get("candidateValidation"):
+  raise RuntimeError("MODEL_HOMOLOGATION_RECEIPT")
+ if own(5017):
+  stop(5017)
+  for _ in range(30):
+   if not cmd(["ss","-ltnH","sport","=",":5017"],check=False):break
+   time.sleep(1)
+  else:raise RuntimeError("MODEL_HOMOLOGATION_PORT_BUSY")
+ preview=serve(sha,5017,"basic",MAIN_BRANCH,rakuten=True,model_snapshot=snapshot_id)
+ return captured+"; "+preview
+
 def execute(action,args):
+ if action=="HOMOLOGAR_MODELOS":return homologate_models(args["commit"])
+ if action=="RECUPERAR_BANCOS":return "Local PostgreSQL recovery: "+json.dumps(recover_databases(),sort_keys=True)
  if action=="AUDITAR_CANDIDATOS_MODELOS":return audit_model_candidates(args["commit"],args["offset"])
  if action=="AUDITAR_CARDS_MULTILOJA":return audit_multistore_cards(args["offset"])
  if action=="CAPTURAR_HISTORICO_MODELOS":return capture_private_models(args["commit"])
@@ -865,6 +966,9 @@ def execute(action,args):
   return "Catalog counts from verified database "+container+": "+out.replace("\n","; ")[:500]
  if action=="DIAGNOSTICO":
   checks=[]
+  for port,(name,*_) in RECOVERY_DATABASES.items():
+   try:checks.append("db_"+port+"="+cmd(["docker","inspect","-f","{{.State.Status}}",name],timeout=10,check=False))
+   except Exception:checks.append("db_"+port+"=UNAVAILABLE")
   for name,argv in [
    ("docker",["docker","info","--format","{{.ServerVersion}}"]),
    ("catalog_db_container",["docker","inspect","-f","{{.State.Status}}","beupfree-catalog-pg17"]),
@@ -932,7 +1036,7 @@ def cycle(fast=False):
   if n in done or item.get("author",{}).get("login","").lower()!="edineilemes-source":continue
   if not title.startswith("[UPPULSE-AGENT] "):continue
   action=title.removeprefix("[UPPULSE-AGENT] ")
-  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","AUDITAR_CARDS_MULTILOJA","AUDITAR_CANDIDATOS_MODELOS"}:continue
+  if action not in {"STATUS","DIAGNOSTICO","CATALOGO","MASTER_OLYMPIKUS","VALIDAR","PREVIEW","PARAR PREVIEW","INTEGRAR_AWIN","AUDITAR_NOMES","AUDITAR_WORKTREE","AUDITAR_FEEDS_AWIN","DIAGNOSTICAR_FEEDS_AWIN","PLANEJAR_ATUALIZACAO_AWIN","PLANEJAR_PRESENCA_AWIN","ATUALIZAR_PRECOS_AWIN_CLONE","PREVIEW_NETSHOES","AUDITAR_MASTER_NETSHOES","AUDITAR_NUMERACAO_NETSHOES","MEDIR_VITRINE_NETSHOES","CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","AUDITAR_CARDS_MULTILOJA","AUDITAR_CANDIDATOS_MODELOS","RECUPERAR_BANCOS","HOMOLOGAR_MODELOS"}:continue
   # Only consumer preview 5015 (read-only) and read-only diagnostics
   # bypass the commercial lane. Curadoria 5013 remains serialized.
   body=issue_body(item)
@@ -958,6 +1062,10 @@ def main():
   fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
   gh("auth","status")
   print("UPPULSE_BRIDGE_READY",flush=True)
+  # On terminal reattach the installed bridge attempts recovery once. A failure
+  # must not prevent diagnostics or a later explicit recovery request.
+  try:print("UPPULSE_DB_RECOVERY",json.dumps(recover_databases()),flush=True)
+  except Exception as error:print("UPPULSE_DB_RECOVERY_BLOCKED",str(error) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(error)) else type(error).__name__,flush=True)
   # Commercial jobs do not occupy the website-control lane. One worker
   # handles all commercial tasks, one handles 5015 and status.
   threading.Thread(target=lane,args=(True,),name="uppulse-preview",daemon=True).start()
