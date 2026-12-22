@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {modelIdentity,offerIdentity,type ModelOffer,type ModelIdentity} from "./modelCards";
-import {assignEvidenceModels,assignCandidateEvidence,assignExactCompilerModels} from "./modelEvidence";
+import {assignEvidenceModels,assignCandidateEvidence,assignExactCompilerModels,assignReviewedCatalogTitles} from "./modelEvidence";
 import {findSelectedBrandFromField} from "../../shared/product-knowledge/brand-policy";
 import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../../shared/demographicTaxonomy";
 import {COLOR_TAXONOMY_VERSION} from "../../shared/colorTaxonomy";
@@ -48,7 +48,8 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships,onCa
   inputs.push({offer:o,identity,brand});
  }
  assignEvidenceModels(inputs);
- const candidateValidation=assignCandidateEvidence(inputs);onCandidateValidation?.(candidateValidation);
+ const titleResult=assignReviewedCatalogTitles(inputs);
+ const candidateValidation=assignCandidateEvidence(inputs,titleResult);onCandidateValidation?.(candidateValidation);
  assignExactCompilerModels(inputs);
  const rows=[];
  for(const {offer:o,identity,brand} of inputs){
