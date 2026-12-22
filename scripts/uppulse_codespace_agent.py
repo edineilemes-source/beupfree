@@ -312,6 +312,7 @@ def safe_tracking_account(data):
  return {"status":data["status"],**{k:data[k] for k in keys},"affiliateAccountVerified":data["affiliateAccountVerified"],"redirectVerified":False,"commissionVerified":False}
 def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False,model_snapshot=None):
  if model_snapshot and not rakuten:raise RuntimeError("MODEL_PREVIEW_SCOPE")
+ if model_snapshot and rakuten and branch==MAIN_BRANCH and port==5017:recover_databases()
  if rakuten and (branch!=MAIN_BRANCH or port!=5017):raise RuntimeError("NETSHOES_PREVIEW_SCOPE")
  if port==5017 and not rakuten:raise RuntimeError("NETSHOES_PREVIEW_REQUIRED")
  if port==5016 and branch!=MAIN_BRANCH:raise RuntimeError("MAIN_PREVIEW_BRANCH_REQUIRED")
@@ -612,6 +613,7 @@ def history_capture_failure(stdout):
  except (ValueError,TypeError,KeyError,AttributeError):return "MODEL_CAPTURE_EXECUTION_UNVERIFIED"
 
 def capture_private_models(sha):
+ recover_databases()
  container,host,port,database,_,_,_,_=catalog_database()
  if (container,host,port,database)!=("beupfree-catalog-pg17-audit","127.0.0.1","5436","uppulse_catalog"):raise RuntimeError("AUDIT_VERIFIED_CLONE_REQUIRED")
  path=snapshot(sha,MAIN_BRANCH)
@@ -749,7 +751,6 @@ def audit_model_candidates(sha,offset):
 
 def execute(action,args):
  if action=="RECUPERAR_BANCOS":return "Local PostgreSQL recovery: "+json.dumps(recover_databases(),sort_keys=True)
- if action in {"CAPTURAR_HISTORICO_MODELOS","PREVIEW_MODELOS_NETSHOES","PREVIEW_NETSHOES"}:recover_databases()
  if action=="AUDITAR_CANDIDATOS_MODELOS":return audit_model_candidates(args["commit"],args["offset"])
  if action=="AUDITAR_CARDS_MULTILOJA":return audit_multistore_cards(args["offset"])
  if action=="CAPTURAR_HISTORICO_MODELOS":return capture_private_models(args["commit"])
