@@ -111,7 +111,14 @@ test("same price across 30 colours has one store-price group; different prices a
   const fallback={listProducts:async()=>[],countProducts:async()=>0,getFacets:async()=>({}),getProduct:async()=>[],getOffer:async()=>null};
   const repo=new PgModelIndexRepository(client,snap.snapshotId,fallback,false);
   const cards=await repo.listProducts({page:1,pageSize:21,sort:"price-asc"});assert.equal(cards.length,1);
-  assert.equal(cards[0].model_stores.length,2);const dafiti=cards[0].model_stores.find((r:any)=>r.merchant_name==="Dafiti");
+  assert.equal(cards[0].model_stores.length,2);
+  // A size constraint must be applied again in the page-only payload lookup,
+  // never reintroducing other sizes or prices from this or an older snapshot.
+  const narrow=await repo.listProducts({page:1,pageSize:21,sort:"price-asc",sizes:[36]});
+  assert.equal(narrow.length,1);assert.equal(narrow[0].model_offer_count,1);
+  assert.equal(narrow[0].model_stores.length,1);assert.equal(narrow[0].model_stores[0].price_group_variants.length,1);
+  assert.deepEqual(narrow[0].model_stores[0].price_group_variants[0].sizes,[36]);
+  const dafiti=cards[0].model_stores.find((r:any)=>r.merchant_name==="Dafiti");
   assert.equal(dafiti.price_group_count,2);assert.equal(dafiti.price_group_variants.length,30);
   const id=cards[0].model_id;const page=await repo.getModelPriceGroups(id,{},1,1);
   assert.equal(page.total,3);assert.equal(page.rows[0].merchant,"Dafiti");assert.equal(page.rows[0].offers,30);

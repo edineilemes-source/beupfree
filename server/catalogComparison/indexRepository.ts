@@ -67,10 +67,16 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(f.pageSize)||f.pageSize<1||f.pageSize>100)throw Error("MODEL_INDEX_PAGE");
   const q=indexWhere(this.snapshotId,f),sort=aggregateOrders[f.sort]??aggregateOrders.recommended;
   q.params.push(f.pageSize,offset);
-  const result=await this.db.query(`WITH matched AS MATERIALIZED (SELECT model_id,offer_id,provider,merchant_key,merchant,price_cents,discount,last_seen_at,name,brand FROM uppulse_model_index.offers WHERE ${q.sql}),
- groups AS (SELECT model_id,min(price_cents) lowest,max(discount) best_discount,max(last_seen_at) latest,min(name) name,min(brand) brand,count(*)::int offer_count FROM matched GROUP BY model_id),
+  // Rank narrow rows once, then use snapshot/model index lookups for only the
+  // selected page. OFFSET 0 prevents flattening the correlated lookup into
+  // a global join that grows with retained snapshots and price history.
+  const result=await this.db.query(`WITH groups AS (SELECT model_id,min(price_cents) lowest,max(discount) best_discount,max(last_seen_at) latest,min(name) name,min(brand) brand,count(*)::int offer_count FROM uppulse_model_index.offers WHERE ${q.sql} GROUP BY model_id),
  page AS MATERIALIZED (SELECT *,row_number() over(ORDER BY ${sort},model_id) position FROM groups ORDER BY ${sort},model_id LIMIT $${q.params.length-1} OFFSET $${q.params.length}),
- page_offers AS MATERIALIZED (SELECT m.model_id,m.merchant,m.price_cents,m.offer_id,m.discount,o.size,o.payload FROM matched m JOIN page p USING(model_id) JOIN uppulse_model_index.offers o ON o.snapshot_id=$1 AND o.provider=m.provider AND o.merchant_key=m.merchant_key AND o.offer_id=m.offer_id),
+ page_offers AS MATERIALIZED (SELECT o.model_id,o.merchant,o.price_cents,o.offer_id,o.discount,o.size,o.payload
+ FROM page p CROSS JOIN LATERAL (
+ SELECT model_id,merchant,price_cents,offer_id,discount,size,payload FROM uppulse_model_index.offers
+ WHERE ${q.sql} AND model_id=p.model_id OFFSET 0
+ ) o),
  cheapest AS (SELECT DISTINCT ON (m.model_id) m.model_id,m.payload FROM page_offers m ORDER BY m.model_id,m.price_cents,m.offer_id),
  stores AS (SELECT DISTINCT ON (m.model_id,m.merchant) m.model_id,m.merchant,m.price_cents,m.offer_id,m.payload FROM page_offers m ORDER BY m.model_id,m.merchant,m.price_cents,m.offer_id),
  store_counts AS (SELECT m.model_id,m.merchant,count(DISTINCT m.price_cents)::int price_count,count(*)::int offer_count FROM page_offers m GROUP BY m.model_id,m.merchant),
@@ -84,7 +90,7 @@ export class PgModelIndexRepository implements CatalogSearchProjectionRepository
   await this.attachHistory(result.rows.flatMap(r=>r.stores));
   return result.rows.map(r=>({...this.safe(r.payload),model_id:r.model_id,model_offer_count:r.offer_count,model_stores:r.stores.map((s:Row)=>this.safe(s)),model_promotion:r.promotion?this.safe(r.promotion):null}));
  }
- countProducts(f:Filters){return this.totals.get(safeKey(f),async()=>{const q=indexWhere(this.snapshotId,f);return Number((await this.db.query("SELECT count(DISTINCT model_id)::int total FROM uppulse_model_index.offers WHERE "+q.sql,q.params)).rows[0]?.total??0)})}
+ countProducts(f:Filters){return this.totals.get(safeKey(f),async()=>{const q=indexWhere(this.snapshotId,f);const sql=q.sql==="snapshot_id=$1"?"SELECT model_count total FROM uppulse_model_index.snapshots WHERE id=$1":"SELECT count(DISTINCT model_id)::int total FROM uppulse_model_index.offers WHERE "+q.sql;return Number((await this.db.query(sql,q.params)).rows[0]?.total??0)})}
  getFacets(f:Filters){return this.facets.get(safeKey(f),()=>this.loadFacets(f))}
  private async loadFacets(f:Filters){
   const specs=[["brands","brand"],["genders","gender"],["ageGroups","age_group"],["audiences","audience"],["sizes","size"],["styles","style"],["merchants","merchant"],["colors","unnest(colors)"]] as const;
