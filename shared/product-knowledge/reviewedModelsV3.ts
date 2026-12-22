@@ -4,6 +4,35 @@ const checked="2026-12-02";
 const running=["Corrida e Caminhada"] as const;
 // Exact model-level manufacturer evidence, not SKU identity or authorization to publish.
 export const REVIEWED_MODELS_V3:readonly ReviewedModelV3[]=[
+ // Batch: manufacturer-confirmed exact expressions; not evidence of current store presence.
+ {"brand":"Nike","family":"Downshifter","generation":"13","canonicalName":"Nike Downshifter 13","aliases":["Downshifter 13"],"sports":["Corrida e Caminhada"],"source":"https://www.nike.com.br/tenis-nike-downshifter-13-masculino-027915.html","verifiedOn":"2026-12-21"},
+ {"brand":"Nike","family":"Revolution","generation":"7","canonicalName":"Nike Revolution 7","aliases":["Revolution 7"],"sports":["Corrida e Caminhada"],"source":"https://www.nike.com/t/revolution-7-mens-road-running-shoes-72BvdH","verifiedOn":"2026-12-21"},
+ {"brand":"Nike","family":"Pegasus","generation":"41","canonicalName":"Nike Pegasus 41","aliases":["Pegasus 41"],"sports":["Corrida e Caminhada"],"source":"https://about.nike.com/en/newsroom/releases/nike-pegasus-41-official-images","verifiedOn":"2026-12-21"},
+ {"brand":"Nike","family":"Precision","generation":"7","canonicalName":"Nike Precision 7","aliases":["Precision 7"],"sports":["Basquete"],"source":"https://www.nike.com/t/precision-7-mens-basketball-shoes-IKdj8qoO","verifiedOn":"2026-12-21"},
+ {"brand":"Nike","family":"Giannis Immortality","generation":"4","canonicalName":"Nike Giannis Immortality 4","aliases":["Giannis Immortality 4"],"sports":["Basquete"],"source":"https://www.nike.com/t/giannis-immortality-4-big-kids-basketball-shoes-oxI1QKUr/IH7664-003","verifiedOn":"2026-12-21"},
+ {"brand":"Asics","family":"Gel Nimbus","generation":"27","canonicalName":"Asics Gel Nimbus 27","aliases":["Gel Nimbus 27"],"sports":["Corrida e Caminhada"],"source":"https://outlet.asics.com/pt/en-pt/gel-nimbus-27/p/1011B958-002.html","verifiedOn":"2026-12-21"},
+ {"brand":"Asics","family":"Gel Kayano","generation":"31","canonicalName":"Asics Gel Kayano 31","aliases":["Gel Kayano 31"],"sports":["Corrida e Caminhada"],"source":"https://outlet.asics.com/pt/pt-pt/gel-kayano-31/p/1011B867-002.html","verifiedOn":"2026-12-21"},
+ {"brand":"Asics","family":"Gel Excite","generation":"10","canonicalName":"Asics Gel Excite 10","aliases":["Gel Excite 10"],"sports":["Corrida e Caminhada"],"source":"https://outlet.asics.com/gb/en-gb/gel-excite-10/p/1011B600-010.html","verifiedOn":"2026-12-21"},
+ {"brand":"Asics","family":"Gel Cumulus","generation":"26","canonicalName":"Asics Gel Cumulus 26","aliases":["Gel Cumulus 26"],"sports":["Corrida e Caminhada"],"source":"https://www.asics.com/on/demandware.static/-/Sites-asics-us-Library/default/TEAM_AW24.pdf#page=176","verifiedOn":"2026-12-21"},
+ {"brand":"Asics","family":"Gel Dedicate","generation":"8","canonicalName":"Asics Gel Dedicate 8","aliases":["Gel Dedicate 8"],"sports":["Tennis"],"source":"https://www.asics.com/us/en-us/gel-dedicate-8/p/ANA_1041A408-103.html","verifiedOn":"2026-12-21"},
+ {"brand":"Asics","family":"Gel Rocket","generation":"11","canonicalName":"Asics Gel Rocket 11","aliases":["Gel Rocket 11"],"sports":["Vôlei","Handebol"],"source":"https://www.asics.com/us/en-us/gel-rocket-11/p/ANA_1071A091-100.html","verifiedOn":"2026-12-21"},
+ {"brand":"Adidas","family":"Galaxy","generation":"7","canonicalName":"Adidas Galaxy 7","aliases":["Galaxy 7"],"sports":["Corrida e Caminhada"],"source":"https://www.adidas.com.br/tenis-corrida-galaxy-7/ID8757.html","verifiedOn":"2026-12-21"},
+ {"brand":"Adidas","family":"Duramo Speed","generation":"2","canonicalName":"Adidas Duramo Speed 2","aliases":["Duramo Speed 2"],"sports":["Corrida e Caminhada"],"source":"https://www.adidas.com.br/tenis-de-corrida-duramo-speed-2/JQ2200.html","verifiedOn":"2026-12-21"},
+ {"brand":"Adidas","family":"Runfalcon","generation":"3","canonicalName":"Adidas Runfalcon 3","aliases":["Runfalcon 3"],"sports":["Corrida e Caminhada"],"source":"https://www.adidas.com.br/tenis-runfalcon-3/HP7544.html","verifiedOn":"2026-12-21"},
+ {"brand":"Adidas","family":"OwnTheGame","generation":"3.0","canonicalName":"Adidas OwnTheGame 3.0","aliases":["OwnTheGame 3.0"],"sports":["Basquete"],"source":"https://www.adidas.com/us/ownthegame-3.0-shoes/JS2173.html","verifiedOn":"2026-12-21"},
+ {"brand":"Adidas","family":"Courtflash Speed","generation":"2","canonicalName":"Adidas Courtflash Speed 2","aliases":["Courtflash Speed 2"],"sports":["Tennis"],"source":"https://www.adidas.com/qa/en/courtflash-speed-2-tennis-shoes/KI3612.html","verifiedOn":"2026-12-21"},
+ {"brand":"Olympikus","family":"Corre Vento","generation":"2","canonicalName":"Olympikus Corre Vento 2","aliases":["Corre Vento 2"],"sports":["Corrida e Caminhada"],"source":"https://qrcode.olympikus.com.br/qr-corre-vento2","verifiedOn":"2026-12-21"},
+ {"brand":"Olympikus","family":"Corre","generation":"3","canonicalName":"Olympikus Corre 3","aliases":["Corre 3"],"sports":["Corrida e Caminhada"],"source":"https://qrcode.olympikus.com.br/qr-corre3","verifiedOn":"2026-12-21"},
+ {"brand":"Olympikus","family":"Challenger","generation":"5","canonicalName":"Olympikus Challenger 5","aliases":["Challenger 5"],"sports":["Corrida e Caminhada"],"source":"https://www.qrcode.olympikus.com.br/masculino/calcados/caminhada/872?map=c%2Cc%2Cc%2CproductClusterSearchableIds","verifiedOn":"2026-12-21"},
+ {"brand":"Mizuno","family":"Wave Rider","generation":"28","canonicalName":"Mizuno Wave Rider 28","aliases":["Wave Rider 28"],"sports":["Corrida e Caminhada"],"source":"https://www.mizuno.com.br/tenis-de-corrida-masculino-mizuno-wave-rider-28-102235001-1-006/p","verifiedOn":"2026-12-21"},
+ {"brand":"Mizuno","family":"Wave Rider","generation":"29","canonicalName":"Mizuno Wave Rider 29","aliases":["Wave Rider 29"],"sports":["Corrida e Caminhada"],"source":"https://www.mizuno.com.br/tenis-de-corrida-mizuno-wave-rider-29-102330001-085/p","verifiedOn":"2026-12-21"},
+ {"brand":"Mizuno","family":"Wave Prophecy","generation":"13","canonicalName":"Mizuno Wave Prophecy 13","aliases":["Wave Prophecy 13"],"sports":["Corrida e Caminhada"],"source":"https://www.mizuno.com.br/wave-prophecy-13","verifiedOn":"2026-12-21"},
+ {"brand":"Mizuno","family":"Wave Prophecy S","generation":"13","canonicalName":"Mizuno Wave Prophecy 13-S","aliases":["Wave Prophecy 13-S"],"sports":["Corrida e Caminhada"],"source":"https://www.mizuno.com.br/tenis-mizuno-wave-prophecy-13-s-102185001-1-030/p","verifiedOn":"2026-12-21"},
+ {"brand":"Mizuno","family":"Wave Momentum Mid","generation":"3","canonicalName":"Mizuno Wave Momentum 3 Mid","aliases":["Wave Momentum 3 Mid"],"sports":["Vôlei"],"source":"https://www.mizuno.com.br/tenis-de-volei-feminino-mizuno-wave-momentum-3-mid-102228002-3-207/p","verifiedOn":"2026-12-21"},
+ {"brand":"Puma","family":"Velocity Nitro Fade","generation":"3","canonicalName":"Puma Velocity Nitro 3 Fade","aliases":["Velocity Nitro 3 Fade"],"sports":["Corrida e Caminhada"],"source":"https://us.puma.com/us/en/pd/velocity-nitro-3-fade-mens-running-shoes/310483","verifiedOn":"2026-12-21"},
+ {"brand":"Fila","family":"Racer T2 Xtreme","generation":"","canonicalName":"Fila Racer T2 Xtreme","aliases":["Racer T2 Xtreme"],"sports":["Corrida e Caminhada"],"source":"https://www.fila.com.br/tenis-fila-racer-t2-xtreme-feminino-1282902/p","verifiedOn":"2026-12-21"},
+ {"brand":"Brooks","family":"Ghost","generation":"16","canonicalName":"Brooks Ghost 16","aliases":["Ghost 16"],"sports":["Corrida e Caminhada"],"source":"https://www.brooksrunning.com/en_us/ghost-16/1104181D432.115.html","verifiedOn":"2026-12-21"},
+ {"brand":"Salomon","family":"Speedcross","generation":"6","canonicalName":"Salomon Speedcross 6","aliases":["Speedcross 6"],"sports":["Trilha"],"source":"https://www.salomon.com/en-us/product/speedcross-6-lg9212/L41738000","verifiedOn":"2026-12-21"},
  {brand:"Asics",family:"Novablast TR",generation:"5",canonicalName:"Asics Novablast 5 TR",aliases:["Novablast 5 TR"],sports:["Corrida e Caminhada","Trilha"],source:"https://www.asics.com/ca/en-ca/novablast-5-tr-1012b983-020",verifiedOn:"2026-12-21"},
  {brand:"Adidas",family:"Adizero Takumi Sen",generation:"10",canonicalName:"Adidas Adizero Takumi Sen 10",aliases:["Adizero Takumi Sen 10"],sports:running,source:"https://www.adidas.com.br/tenis-adizero-takumi-sen-10/ID2793.html",verifiedOn:checked},
  {brand:"Olympikus",family:"Corre Grafeno",generation:"3",canonicalName:"Olympikus Corre Grafeno 3",aliases:["Corre Grafeno 3"],sports:running,source:"https://www.olympikus.com.br/tenis-corre-grafeno-3",verifiedOn:checked},
@@ -52,9 +81,16 @@ export const REVIEWED_MODELS_V3:readonly ReviewedModelV3[]=[
  {"brand":"Mizuno","family":"Neo Vista","generation":"2","canonicalName":"Mizuno Neo Vista 2","aliases":["Neo Vista 2"],"sports":["Corrida e Caminhada"],"source":"https://www.mizuno.com.br/tenis-de-corrida-mizuno-neo-vista-2-102328001-009/p","verifiedOn":"2026-12-03"},
 ];
 const normalize=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+// Build the lookup once rather than scanning every reviewed model for each offer.
+const reviewedByAlias=new Map<string,ReviewedModelV3|null>();
+for(const model of REVIEWED_MODELS_V3)for(const alias of model.aliases){
+ const key=JSON.stringify([model.brand,normalize(alias)]),prior=reviewedByAlias.get(key);
+ if(prior===undefined)reviewedByAlias.set(key,model);
+ else if(prior!==model)reviewedByAlias.set(key,null); // ambiguous aliases fail closed
+}
 export function findReviewedModelV3(brand:string,expression:string|null):ReviewedModelV3|undefined{
  if(!expression)return undefined;
- return REVIEWED_MODELS_V3.find(m=>m.brand===brand&&m.aliases.some(a=>normalize(a)===normalize(expression)));
+ return reviewedByAlias.get(JSON.stringify([brand,normalize(expression)]))??undefined;
 }
 
 // Explicit model-level negative evidence, not an exclusion of the whole brand.
