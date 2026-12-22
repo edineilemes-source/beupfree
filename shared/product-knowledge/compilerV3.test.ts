@@ -128,3 +128,20 @@ test("directed V3.5 review findings become regressions, not independent validati
  for(const [brand,name] of [["Nike","Tênis Nike Air Max AP Masculino Preto e Verde"],["Adidas","Tênis Adidas Grand Court Base 2.0"],["Puma","Tênis Puma Carina Feminino Rose"]])assert.equal(evaluateV3({...base,brand,name}).reason,"MANUFACTURER_CASUAL_EVIDENCE");
  for(const [brand,name] of [["New Balance","Tênis New Balance 574 V2 Feminino Marrom"],["New Balance","Tênis New Balance 327 V1 Masculino Preto"],["On","Tênis On The Roger Advantage 2 Masculino Branco"]])assert.equal(evaluateV3({...base,brand,name}).decision,"REVIEW");
 });
+
+test("manufacturer-reviewed expansion retains model generations and technical variants",()=>{
+ const samples=[
+  ["Nike","Pegasus 41","Pegasus 41 GTX"],
+  ["Asics","Gel Kayano 31","Gel Kayano 31 Wide"],
+  ["Mizuno","Wave Prophecy 13","Wave Prophecy 13.2"],
+  ["Adidas","Duramo Speed 2","Duramo Speed 2 Wide"],
+  ["Salomon","Speedcross 6","Speedcross 6 GTX"]
+ ];
+ for(const [brand,name,variant] of samples){
+  const a=discoverV3({...base,brand,name:"Tênis "+brand+" "+name+" Masculino Preto"});
+  assert.equal(a.proposalKind,"REVIEWED_SEED",a.proposal??name);
+  assert.equal(a.proposal,brand+" "+name);
+  const b=discoverV3({...base,brand,name:"Tênis "+brand+" "+variant+" Masculino Preto"});
+  assert.notEqual(b.proposal,a.proposal);assert.equal(b.masterMergeAllowed,false);
+ }
+});
