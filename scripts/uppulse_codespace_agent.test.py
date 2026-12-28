@@ -460,4 +460,41 @@ def load_tests(loader,suite,pattern):
  tests=runpy.run_path(str(FILE.with_name("test-bridge-db-recovery.py")))
  suite.addTests(loader.loadTestsFromTestCase(tests["RecoveryTests"]))
  return suite
+ def test_model_autostart_uses_only_private_receipt_and_can_be_disabled(self):
+  import tempfile
+  with tempfile.TemporaryDirectory() as d,patch.object(bridge,"S",pathlib.Path(d)),patch.object(bridge,"own",return_value=None),patch.object(bridge,"serve",return_value="preview") as serve:
+   self.assertEqual(bridge.resume_model_preview(),"MODEL_AUTOSTART_NO_RECEIPT")
+   p=pathlib.Path(d)/"model-index-receipt.json"
+   receipt={"status":"PRIVATE_HISTORY_CAPTURED","commit":"a"*40,"missingProducts":0,"sourceDbWrites":0,"published":0,"modelIndex":{"snapshotId":"b"*64,"offers":10,"models":5}}
+   p.write_text(json.dumps(receipt));p.chmod(0o600)
+   self.assertEqual(bridge.resume_model_preview(),"preview")
+   serve.assert_called_once_with("a"*40,5017,"basic","main",rakuten=True,model_snapshot="b"*64,resume_model=True)
+   serve.reset_mock()
+   bridge.set_model_autostart(False)
+   self.assertEqual(bridge.resume_model_preview(),"MODEL_AUTOSTART_DISABLED")
+   serve.assert_not_called()
+   bridge.set_model_autostart(True)
+   for bad in (dict(receipt,missingProducts=1),dict(receipt,published=1),dict(receipt,commit="bad"),dict(receipt,sourceDbWrites=1)):
+    p.write_text(json.dumps(bad))
+    with self.assertRaises(RuntimeError):bridge.resume_model_preview()
+   serve.assert_not_called()
+   p.write_text(json.dumps(receipt));p.chmod(0o644)
+   with self.assertRaisesRegex(RuntimeError,"MODEL_AUTOSTART_RECEIPT_PRIVATE"):bridge.resume_model_preview()
+ def test_model_autostart_never_overwrites_existing_managed_port(self):
+  import tempfile
+  with tempfile.TemporaryDirectory() as d,patch.object(bridge,"S",pathlib.Path(d)),patch.object(bridge,"own",return_value={"commit":"c"*40}),patch.object(bridge,"serve") as serve:
+   p=pathlib.Path(d)/"model-index-receipt.json"
+   p.write_text(json.dumps({"status":"PRIVATE_HISTORY_CAPTURED","commit":"a"*40,"missingProducts":0,"sourceDbWrites":0,"published":0,"modelIndex":{"snapshotId":"b"*64,"offers":10,"models":5}}));p.chmod(0o600)
+   with self.assertRaisesRegex(RuntimeError,"PORT_MANAGED_BY_DIFFERENT_COMMIT"):bridge.resume_model_preview()
+   serve.assert_not_called()
+ def test_autostart_cannot_select_other_snapshot_or_port(self):
+  with patch.object(bridge,"model_resume_receipt",return_value=("a"*40,"b"*64)),patch.object(bridge,"recover_databases") as recover:
+   for sha,port,snap in (("c"*40,5017,"b"*64),("a"*40,5016,"b"*64),("a"*40,5017,"c"*64)):
+    with self.assertRaisesRegex(RuntimeError,"MODEL_AUTOSTART_SCOPE"):bridge.serve(sha,port,"basic","main",rakuten=True,model_snapshot=snap,resume_model=True)
+   recover.assert_not_called()
+ def test_explicit_stop_disables_autostart_even_if_not_running(self):
+  import tempfile
+  with tempfile.TemporaryDirectory() as d,patch.object(bridge,"S",pathlib.Path(d)),patch.object(bridge,"own",return_value=None):
+   bridge.execute("PARAR PREVIEW",{"port":5017})
+   self.assertTrue((pathlib.Path(d)/"preview-5017-autostart-disabled").exists())
 if __name__=="__main__":unittest.main()

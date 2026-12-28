@@ -115,7 +115,7 @@ echo "UPPULSE_BRIDGE_READY: GitHub Issues queue active (after dependency preflig
 echo "Actions: STATUS, RECUPERAR_BANCOS (existing verified PostgreSQL containers only), VALIDAR, PREVIEW (5011-5016; main=5016), PREVIEW_NETSHOES (private 5017, main SHA), AUDITAR_CARDS_MULTILOJA (read-only active 5017), AUDITAR_CANDIDATOS_MODELOS (read-only model research), CAPTURAR_HISTORICO_MODELOS (isolated 5438, explicit capture), PREVIEW_MODELOS_NETSHOES (private 5017, verified index), AUDITAR_MASTER_NETSHOES (read-only, main SHA, no restart), AUDITAR_NUMERACAO_NETSHOES, MEDIR_VITRINE_NETSHOES, MEDIR_VITRINE_MODELOS (private 5017, bounded read-only load), HOMOLOGAR_MODELOS, PARAR PREVIEW, INTEGRAR_AWIN, AUDITAR_NOMES, AUDITAR_WORKTREE, AUDITAR_FEEDS_AWIN, DIAGNOSTICAR_FEEDS_AWIN, PLANEJAR_ATUALIZACAO_AWIN, PLANEJAR_PRESENCA_AWIN (read-only catalog), ATUALIZAR_PRECOS_AWIN_CLONE (verified clone only)"
 echo "Catalog writes only through owner-authorized INTEGRAR_AWIN or ATUALIZAR_PRECOS_AWIN_CLONE on verified clone; no reset/checkout/commit/push"
 echo
-echo "Recovery installed on terminal attach; stopped Codespace still requires opening the workspace; postStart rebuild hook not yet verified"
+echo "DB and 5017 model preview auto-restore on bridge startup; open workspace/terminal first; postStart rebuild hook not yet verified"
 # The normal path is now fully inside the Curadoria interface. The Issue
 # action remains an explicitly authorised recovery tool, not the standard flow.
 echo "UPPULSE_CURADORIA_5013: upload -> staging -> automatic guarded publication -> catalog. No GitHub Issue needed for new feeds."

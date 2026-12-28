@@ -5,7 +5,7 @@ from urllib.parse import quote
 R=pathlib.Path("/workspaces/uppulse-homologacao/missao9/codigo")
 S=pathlib.Path(os.environ.get("UPPULSE_BRIDGE_STATE_DIR",str(pathlib.Path.home()/".local/state/uppulse-bridge")))
 S.mkdir(parents=True,exist_ok=True)
-VERSION="1.5.9"
+VERSION="1.6.0"
 MAIN_BRANCH="main"
 QUEUE_LOCK=threading.Lock()
 SNAPSHOT_LOCK=threading.Lock()
@@ -112,13 +112,14 @@ def parse(action,body):
  if "port" in d and (type(d["port"]) is not int or d["port"] not in PORTS):raise ValueError("BAD_PORT")
  if action=="PREVIEW" and d.get("port")==5017:raise ValueError("NETSHOES_PREVIEW_REQUIRED")
  return d
-def snapshot(sha,branch=BRANCH):
+def snapshot(sha,branch=BRANCH,*,resume_model=False):
+ if resume_model and (branch!=MAIN_BRANCH or model_resume_receipt()[0]!=sha):raise RuntimeError("MODEL_AUTOSTART_SCOPE")
  if branch not in {BRANCH,AUDIT_BRANCH,PREVIEW_37_BRANCH,HOMOLOG_BRANCH,MAIN_BRANCH,VISUAL_BRANCH}:raise ValueError("SNAPSHOT_BRANCH_NOT_ALLOWED")
  # FETCH_HEAD is shared; only serialize the short Git metadata operation.
  with SNAPSHOT_LOCK:
   cmd(["git","fetch","--no-tags","origin",branch])
   remote=cmd(["git","rev-parse","refs/remotes/origin/"+branch])
-  if branch==MAIN_BRANCH and sha!=remote:raise RuntimeError("MAIN_PREVIEW_REQUIRES_CURRENT_SHA")
+  if branch==MAIN_BRANCH and sha!=remote and not resume_model:raise RuntimeError("MAIN_PREVIEW_REQUIRES_CURRENT_SHA")
   cmd(["git","merge-base","--is-ancestor",sha,remote])
  path=pathlib.Path(tempfile.mkdtemp(prefix="uppulse-bridge-",dir="/tmp"))
  try:
@@ -310,7 +311,8 @@ def safe_tracking_account(data):
  if data["rows"]!=74284 or data["rows"]!=data["matched"]+data["invalid"]+data["mismatched"] or data["dashboardProductLinkRows"]>data["matched"] or data["dbWrites"]!=0 or data["published"]!=0 or data.get("affiliateAccountVerified") is not (data["matched"]==data["rows"]) or data.get("redirectVerified") is not False or data.get("commissionVerified") is not False:
   raise RuntimeError("NETSHOES_TRACKING_RESULT_INVARIANT")
  return {"status":data["status"],**{k:data[k] for k in keys},"affiliateAccountVerified":data["affiliateAccountVerified"],"redirectVerified":False,"commissionVerified":False}
-def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False,model_snapshot=None):
+def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False,model_snapshot=None,*,resume_model=False):
+ if resume_model and (port!=5017 or branch!=MAIN_BRANCH or not rakuten or model_resume_receipt()!=(sha,model_snapshot)):raise RuntimeError("MODEL_AUTOSTART_SCOPE")
  if model_snapshot and not rakuten:raise RuntimeError("MODEL_PREVIEW_SCOPE")
  if model_snapshot and rakuten and branch==MAIN_BRANCH and port==5017:recover_databases()
  if rakuten and (branch!=MAIN_BRANCH or port!=5017):raise RuntimeError("NETSHOES_PREVIEW_SCOPE")
@@ -326,7 +328,7 @@ def serve(sha,port,profile="basic",branch=BRANCH,rakuten=False,model_snapshot=No
   if prior["commit"]==sha:return "Preview already running on port "+str(port)
   raise RuntimeError("PORT_MANAGED_BY_DIFFERENT_COMMIT")
  if cmd(["ss","-ltnH","sport","=",":"+str(port)],check=False):raise RuntimeError("PORT_OCCUPIED_DO_NOT_KILL")
- path=snapshot(sha,branch) if branch!=BRANCH else snapshot(sha)
+ path=snapshot(sha,branch,resume_model=True) if resume_model else snapshot(sha,branch) if branch!=BRANCH else snapshot(sha)
  try:
   validate(path,profile)
  except BaseException:
@@ -836,6 +838,43 @@ def audit_model_candidates(sha,offset):
    report["rows"].pop()
  finally:shutil.rmtree(path,ignore_errors=True)
 
+def model_resume_receipt():
+ # Local immutable capture receipt, never command/URL input from an Issue.
+ import stat
+ p=S/"model-index-receipt.json"
+ st=p.lstat()
+ if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077 or st.st_size>128*1024:raise RuntimeError("MODEL_AUTOSTART_RECEIPT_PRIVATE")
+ receipt=json.loads(p.read_text())
+ idx=receipt.get("modelIndex") or {}
+ sha=receipt.get("commit","");snap=idx.get("snapshotId","")
+ if receipt.get("status")!="PRIVATE_HISTORY_CAPTURED" or receipt.get("missingProducts")!=0 or receipt.get("sourceDbWrites")!=0 or receipt.get("published")!=0 or not re.fullmatch(r"[0-9a-f]{40}",sha) or not re.fullmatch(r"[0-9a-f]{64}",snap):raise RuntimeError("MODEL_AUTOSTART_RECEIPT_INVALID")
+ if any(type(idx.get(k)) is not int or not 0<idx[k]<=2000000 for k in ("offers","models")) or idx["models"]>idx["offers"]:raise RuntimeError("MODEL_AUTOSTART_RECEIPT_COUNTS")
+ return sha,snap
+
+def set_model_autostart(enabled):
+ marker=S/"preview-5017-autostart-disabled"
+ if enabled:marker.unlink(missing_ok=True)
+ else:
+  fd=os.open(marker,os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW,0o600)
+  os.close(fd)
+
+def resume_model_preview():
+ # Explicitly stopping 5017 suppresses recovery on subsequent bridge starts.
+ if (S/"preview-5017-autostart-disabled").exists():return "MODEL_AUTOSTART_DISABLED"
+ if not (S/"model-index-receipt.json").exists():return "MODEL_AUTOSTART_NO_RECEIPT"
+ sha,snap=model_resume_receipt()
+ prior=own(5017)
+ if prior:
+  if prior.get("commit")!=sha:raise RuntimeError("PORT_MANAGED_BY_DIFFERENT_COMMIT")
+  data,_=model_measure_http("view=products&limit=1")
+  expected=json.loads((S/"model-index-receipt.json").read_text())["modelIndex"]["models"]
+  model_measure_sample("home",data,expected)
+  return "Private model preview already running HTTP 200 on 5017"
+ # serve rechecks the audited databases and active receipt SHA in PostgreSQL.
+ # An older homologated SHA must still be an ancestor of current origin/main.
+ # No recapture, no production flag, no forced port takeover.
+ return serve(sha,5017,"basic",MAIN_BRANCH,rakuten=True,model_snapshot=snap,resume_model=True)
+
 def homologate_models(sha):
  # Fixed sequence; never stop managed 5017 before a complete new receipt.
  captured=capture_private_models(sha)
@@ -854,12 +893,14 @@ def homologate_models(sha):
  return captured+"; "+preview
 
 def execute(action,args):
- if action=="HOMOLOGAR_MODELOS":return homologate_models(args["commit"])
+ if action=="HOMOLOGAR_MODELOS":
+  result=homologate_models(args["commit"]);set_model_autostart(True);return result
  if action=="RECUPERAR_BANCOS":return "Local PostgreSQL recovery: "+json.dumps(recover_databases(),sort_keys=True)
  if action=="AUDITAR_CANDIDATOS_MODELOS":return audit_model_candidates(args["commit"],args["offset"])
  if action=="AUDITAR_CARDS_MULTILOJA":return audit_multistore_cards(args["offset"])
  if action=="CAPTURAR_HISTORICO_MODELOS":return capture_private_models(args["commit"])
- if action=="PREVIEW_MODELOS_NETSHOES":return serve(args["commit"],5017,"basic",MAIN_BRANCH,rakuten=True,model_snapshot=args["snapshot"])
+ if action=="PREVIEW_MODELOS_NETSHOES":
+  result=serve(args["commit"],5017,"basic",MAIN_BRANCH,rakuten=True,model_snapshot=args["snapshot"]);set_model_autostart(True);return result
  if action=="AUDITAR_NUMERACAO_NETSHOES":return audit_netshoes_size(args["commit"])
  if action=="MEDIR_VITRINE_NETSHOES":return measure_netshoes_preview(args["commit"])
  if action=="MEDIR_VITRINE_MODELOS":return measure_model_preview(args["commit"])
@@ -1110,7 +1151,9 @@ def execute(action,args):
   return serve(args["commit"],5017,"basic",MAIN_BRANCH,rakuten=True)
  if action=="PREVIEW":
   return serve(args["commit"],args["port"],args.get("profile","basic"),args.get("branch",BRANCH))
- if action=="PARAR PREVIEW":return stop(args["port"])
+ if action=="PARAR PREVIEW":
+  if args["port"]==5017:set_model_autostart(False)
+  return stop(args["port"])
  raise RuntimeError("UNKNOWN_ACTION")
 def cycle(fast=False):
  requests=json.loads(gh("issue","list","--repo",REPO,"--state","open","--limit","100","--json","number,title,author,body"))
@@ -1150,7 +1193,11 @@ def main():
   # must not prevent diagnostics or a later explicit recovery request.
   try:print("UPPULSE_DB_RECOVERY",json.dumps(recover_databases()),flush=True)
   except Exception as error:print("UPPULSE_DB_RECOVERY_BLOCKED",str(error) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(error)) else type(error).__name__,flush=True)
-  # Commercial jobs do not occupy the website-control lane. One worker
+  # Restore the last accepted private model index before any competing queued job.
+ # A startup failure is logged safely and does not disable the Issues bridge.
+ try:print("UPPULSE_MODEL_AUTOSTART",resume_model_preview(),flush=True)
+ except Exception as error:print("UPPULSE_MODEL_AUTOSTART_BLOCKED",str(error) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(error)) else type(error).__name__,flush=True)
+ # Commercial jobs do not occupy the website-control lane. One worker
   # handles all commercial tasks, one handles 5015 and status.
   threading.Thread(target=lane,args=(True,),name="uppulse-preview",daemon=True).start()
   lane(False)

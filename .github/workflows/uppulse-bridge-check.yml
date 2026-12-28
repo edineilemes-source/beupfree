@@ -11,6 +11,14 @@ on:
       - 'scripts/uppulse_bridge_doctor.py'
       - 'scripts/uppulse_bridge_ensure.sh'
       - '.github/workflows/uppulse-bridge-check.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/uppulse_codespace_agent.py'
+      - 'scripts/uppulse_codespace_agent.test.py'
+      - 'scripts/uppulse_bridge_install.sh'
+      - 'scripts/uppulse_bridge_ensure.sh'
+      - '.github/workflows/uppulse-bridge-check.yml'
   workflow_dispatch:
 
 permissions:
