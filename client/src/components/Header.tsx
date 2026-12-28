@@ -1,7 +1,7 @@
 import { Search, User, Heart, ShoppingCart, Settings, Sparkles } from "lucide-react";
 import CatalogAssistant from "@/components/CatalogAssistant";
 import { Input } from "@/components/ui/input";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { NEON, DARK, DARK_NAV, alpha } from "@/lib/brand";
 import logoUrl from "@assets/logo_uppulse_hd_transparent.png";
@@ -24,6 +24,7 @@ const NAV: { label: string; href: string }[] = [
 ];
 
 export default function Header() {
+  const headerRef = useRef<HTMLElement>(null);
   const { favorites } = useFavorites();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const search = useSearch();
@@ -50,6 +51,18 @@ export default function Header() {
     return () => window.removeEventListener("beupfree:open-auth-register", openRegister);
   }, []);
 
+  // Keep the sticky filters below the actual header even when its rows wrap.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const root = document.documentElement;
+    const update = () => root.style.setProperty("--uppulse-header-height", `${Math.ceil(header.getBoundingClientRect().height)}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(header);
+    return () => { observer.disconnect(); root.style.removeProperty("--uppulse-header-height"); };
+  }, []);
+
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     // The URL contains all persistent filters, including either price bound.
@@ -57,7 +70,7 @@ export default function Header() {
   };
 
   return (
-    <header className="sticky top-0 z-50">
+    <header ref={headerRef} className="sticky top-0 z-50" data-testid="storefront-header">
       {/* Main header */}
       <div className="relative overflow-hidden" style={{ backgroundColor: DARK }}>
         {/* diagonal green streaks */}
@@ -67,7 +80,7 @@ export default function Header() {
             background: `linear-gradient(115deg, transparent 50%, ${alpha(NEON, 0.08)} 54%, transparent 58%), linear-gradient(115deg, transparent 66%, ${alpha(NEON, 0.06)} 70%, transparent 74%), linear-gradient(115deg, transparent 82%, ${alpha(NEON, 0.05)} 86%, transparent 90%)`,
           }}
         />
-        <div className="relative flex w-full flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4">
+        <div className="relative flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
           {/* Logo */}
           <Link href="/">
             <div
@@ -77,7 +90,9 @@ export default function Header() {
               <img
                 src={logoUrl}
                 alt="UpPulse"
-                className="h-24 w-auto sm:h-32 md:h-40"
+                className="h-[67px] w-auto sm:h-[90px] md:h-28"
+                // Preserve original athlete, lettering and upper yellow strokes; mask only the two straplines.
+                style={{ clipPath: "polygon(0 0, 100% 0, 100% 72%, 26.5% 72%, 26.5% 88%, 0 88%)" }}
                 data-testid="img-logo"
               />
             </div>
@@ -198,7 +213,7 @@ export default function Header() {
 
       {/* Dark green nav */}
       <nav style={{ backgroundColor: DARK_NAV }}>
-        <div className="flex w-full flex-wrap items-center justify-center gap-x-6 gap-y-1 px-4 py-3 text-[13px] font-semibold uppercase tracking-wide sm:justify-between sm:gap-x-4 md:px-8">
+        <div className="flex w-full flex-wrap items-center justify-center gap-x-6 gap-y-1 px-4 py-2 text-[13px] font-semibold uppercase tracking-wide sm:justify-between sm:gap-x-4 md:px-8">
           {NAV.map((item) => (
             <Link key={item.label} href={item.href}>
               <span
