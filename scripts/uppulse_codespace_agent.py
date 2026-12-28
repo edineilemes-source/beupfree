@@ -1194,10 +1194,10 @@ def main():
   try:print("UPPULSE_DB_RECOVERY",json.dumps(recover_databases()),flush=True)
   except Exception as error:print("UPPULSE_DB_RECOVERY_BLOCKED",str(error) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(error)) else type(error).__name__,flush=True)
   # Restore the last accepted private model index before any competing queued job.
- # A startup failure is logged safely and does not disable the Issues bridge.
- try:print("UPPULSE_MODEL_AUTOSTART",resume_model_preview(),flush=True)
- except Exception as error:print("UPPULSE_MODEL_AUTOSTART_BLOCKED",str(error) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(error)) else type(error).__name__,flush=True)
- # Commercial jobs do not occupy the website-control lane. One worker
+  # A startup failure is logged safely and does not disable the Issues bridge.
+  try:print("UPPULSE_MODEL_AUTOSTART",resume_model_preview(),flush=True)
+  except Exception as error:print("UPPULSE_MODEL_AUTOSTART_BLOCKED",str(error) if re.fullmatch(r"[A-Z0-9_]{3,90}",str(error)) else type(error).__name__,flush=True)
+  # Commercial jobs do not occupy the website-control lane. One worker
   # handles all commercial tasks, one handles 5015 and status.
   threading.Thread(target=lane,args=(True,),name="uppulse-preview",daemon=True).start()
   lane(False)
