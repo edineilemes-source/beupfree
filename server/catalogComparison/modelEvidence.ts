@@ -7,21 +7,27 @@ const source=(o:ModelOffer)=>JSON.stringify([o.provider,o.merchantKey]);
 const product=(o:ModelOffer)=>JSON.stringify([o.provider,o.merchantKey,o.productKey]);
 /** Strict title evidence. Only remove confirmed presentation metadata at
  * a boundary. Preserve model generations, punctuation and technical suffixes. */
-export function strictModelTitle(o:ModelOffer,brand:string){
- if(!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||!["PERFORMANCE","HYBRID"].includes(o.style))return null;
+export function strictModelTitle(o:ModelOffer,brand:string,allowUnknownAge=false){
+ if(!o.gender||(!o.ageGroup&&!allowUnknownAge)||o.universe!=="SNEAKER_CONFIRMED"||!["PERFORMANCE","HYBRID"].includes(o.style))return null;
  const b=fold(brand),brandRx=escape(b);
  let name=fold(o.name);
  const prefix=new RegExp("^(?:tenis(?: de (?:corrida|treino|basquete|tenis|volei|trilha))? )?"+brandRx+" +");
  if(!prefix.test(name))return null;
  name=name.replace(prefix,"").replace(new RegExp(" +[-–—] +"+brandRx+"$"),"");
  const color=o.color&&o.colorFamilyIds?.length?fold(o.color):"";
- const gender=fold(o.gender),age=fold(o.ageGroup);
+ const gender=fold(o.gender),age=o.ageGroup?fold(o.ageGroup):null;
  // A colour is removable only as an explicit delimiter-separated, confirmed field.
  if(color){name=name.replace(new RegExp(" +[-–—] +"+escape(color)+"$"),"");
-  name=name.replace(new RegExp("("+gender+"(?: +"+age+")?) +"+escape(color)+"$"),"$1");
+  name=name.replace(new RegExp("("+gender+(age?"(?: +"+age+")?":"")+") +"+escape(color)+"$"),"$1");
  }
  if(o.size!==null)name=name.replace(new RegExp(" +(?:n[º°o]|tamanho|tam\\.?) *"+escape(String(o.size))+"(?: br)?$"),"");
- name=name.replace(new RegExp(" +"+gender+"(?: +"+age+")?$"),"").replace(new RegExp(" +"+age+"(?: +"+gender+")?$"),"").trim();
+ // Suppliers sometimes append the same audience twice, e.g.
+ // "Revolution 8 Utility Masculino - Masculino". Remove only trailing
+ // tokens which match the structured demographics, not other editions.
+ const labels=[gender,...(age?[age]:[])].map(escape).join("|");
+ const audienceSuffix=new RegExp("(?: +[-–—] +| +)(?:"+labels+")$");
+ let previous:string;
+ do{previous=name;name=name.replace(audienceSuffix,"").trim()}while(name!==previous);
  if(name.length<4||name.length>80||!/^[a-z0-9][a-z0-9 .-]*$/.test(name)||!/\d/.test(name)||!/\b[a-z]{3,}\b/.test(name))return null;
  // Reject generic/ad copy and any remaining demographic/color label that could
  // indicate an unresolved disagreement. Exact technical tokens such as TR,
@@ -268,4 +274,35 @@ export function assignReviewedCatalogTitles(inputs:Input[]){
   if(reviewKeys.has(key)){confirmedKeys.add(key);mergedCards+=previous.size-1;}
  }
  return {confirmedKeys,mergedCards};
+}
+
+/** Exact repeated source titles, including rows whose age is unknown.
+ * No cross-store matching and no mixing known and unknown age. The entire
+ * original card must agree; no source/variant/offer record is changed.
+ * This catches identical merchant titles even when variant metadata is absent. */
+export function assignRepeatedSupplierTitles(inputs:Input[]){
+ const cards=new Map<string,Input[]>(),groups=new Map<string,{name:string;rows:Input[]}>();
+ const cache=new Map<string,{key:string;name:string}|null>();
+ for(const i of inputs){const group=cards.get(i.identity.key)??[];group.push(i);cards.set(i.identity.key,group)}
+ const keyFor=(i:Input)=>{
+  const o=i.offer;
+  if(i.identity.evidence!=="SOURCE_ONLY"||o.verifiedMaster)return null;
+  const ck=JSON.stringify([source(o),o.merchant,o.name,i.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.color,o.colorFamilyIds,o.size,o.sizes,o.colors]);
+  let cached=cache.get(ck);if(cached!==undefined)return cached;
+  const strict=strictModelTitle(o,i.brand,true);
+  const v3=strict?discoverV3(o):null;
+  cached=strict&&v3?.proposalKind==="TITLE_HYPOTHESIS"&&v3.proposal&&v3.sports.length>0&&fold(v3.proposal.split(" · ")[0])===fold(strict.name)
+   ?{key:JSON.stringify([source(o),fold(o.name),strict.key,[...v3.sports].sort()]),name:strict.name}:null;
+  cache.set(ck,cached);return cached;
+ };
+ for(const rows of cards.values()){
+  const key=keyFor(rows[0]);
+  if(!key||rows.some(r=>keyFor(r)?.key!==key.key))continue;
+  const group=groups.get(key.key)??{name:key.name,rows:[]};group.rows.push(...rows);groups.set(key.key,group);
+ }
+ for(const [key,g] of groups){
+  if(new Set(g.rows.map(r=>r.identity.key)).size<2||new Set(g.rows.map(r=>product(r.offer))).size<2)continue;
+  const identity:ModelIdentity={key:JSON.stringify(["source-exact-title",key]),name:g.name,evidence:"SOURCE_MODEL"};
+  for(const r of g.rows)r.identity=identity;
+ }
 }
