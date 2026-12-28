@@ -214,7 +214,7 @@ export default function CatalogFilterSidebar({
   return (
     <aside className="w-full flex-shrink-0 md:w-[250px]">
       <div
-        className="border border-border bg-background px-4 pb-4 md:sticky md:top-[132px] md:max-h-[calc(100vh-148px)] md:overflow-y-auto"
+        className="border border-border bg-background px-4 pb-4 md:sticky md:top-[var(--uppulse-header-height,168px)] md:max-h-[calc(100vh-var(--uppulse-header-height,168px)-16px)] md:overflow-y-auto"
         style={{ scrollbarWidth: "thin" }}
       >
         {/* Header */}
