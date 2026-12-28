@@ -6,7 +6,7 @@ import {filtersFromSearch,localCatalogFilters} from '../../../client/src/lib/cat
 import {COLOR_TAXONOMY_VERSION,COLOR_FILTER_CONTRACT_VERSION,parseColorFilter} from '../../../shared/colorTaxonomy';
 const product=(id:string,raw:string,brand:string,price:number):CatalogProduct=>({id,mainName:`Tênis ${brand} masculino corrida 40 Br`,mainImageUrl:null,primaryColor:raw,brand:{name:brand},category:null,averageRating:null,totalReviews:0,catalogSource:'operational',demonstrative:false,bestOffer:{id:`o-${id}`,currentPrice:String(price),originalPrice:String(price*2),discountPercent:50,affiliateUrl:'#',freeShipping:false}});
 const products=[product('navy','azul marinho mystery','Nike',250),product('black','preto denim','Nike',300),product('white','branco','Adidas',400),product('incolor','incolor','Nike',220)];
-async function mockCatalog(page:Page,serverDriven=true){
+async function mockCatalog(page:Page,serverDriven=true,fixtureProducts=products){
  // Serve built frontend through browser interception; no listening socket/backend.
  await page.route('http://127.0.0.1:5178/**',async route=>{
   const path=new URL(route.request().url()).pathname;
@@ -22,8 +22,8 @@ async function mockCatalog(page:Page,serverDriven=true){
   if(url.pathname==='/api/products'){
    const filters=localCatalogFilters(filtersFromSearch(url.search));
    if(serverDriven){try{parseColorFilter(url.searchParams.get('cor')??undefined);}catch{return route.fulfill({status:400,json:{code:'INVALID_COLOR_FAMILY',error:'Remova a seleção inválida.'}});}}
-   const filtered=serverDriven?applyFilters(products,filters):products;
-   return route.fulfill({json:{serverDriven,demonstrative:false,catalogSource:'operational',total:filtered.length,products:filtered,facets:computeCrossFacets(products,filters),colorTaxonomyVersion:COLOR_TAXONOMY_VERSION,colorFilterContractVersion:COLOR_FILTER_CONTRACT_VERSION}});
+   const filtered=serverDriven?applyFilters(fixtureProducts,filters):fixtureProducts;
+   return route.fulfill({json:{serverDriven,demonstrative:false,catalogSource:'operational',total:filtered.length,products:filtered,facets:computeCrossFacets(fixtureProducts,filters),colorTaxonomyVersion:COLOR_TAXONOMY_VERSION,colorFilterContractVersion:COLOR_FILTER_CONTRACT_VERSION}});
   }
   return route.fulfill({json:[]});
  });
@@ -107,4 +107,46 @@ test("busca compilada gera filtros selecionados e conserva alterações manuais"
  await page.reload();
  await expect(page.getByTestId('chip-tamanho-40')).toBeVisible();
  await expect(page.getByTestId('section-tamanho')).toHaveAttribute('aria-expanded','false');
+});
+
+
+test("compact storefront: original logo, no promo area, each store price above its variants",async({page})=>{
+ const fixture=product("model-fixture","azul","Nike",295.77);
+ fixture.modelComparison={id:"model-fixture",sourceProductId:fixture.id,evidence:"REVIEWED_MODEL",offerCount:4,bestPromotion:null,stores:[
+  {sourceProductId:fixture.id,merchant:"Netshoes",size:34,color:null,priceGroupCount:2,priceGroupVariants:[{color:null,sizes:[34],unknownSize:false,offers:1}],offer:{id:"net-34",currentPrice:"295.77",originalPrice:null,discountPercent:null,affiliateUrl:"https://example.com/net-34",freeShipping:false}},
+  {sourceProductId:fixture.id,merchant:"Dafiti BR",size:39,color:"Rosa",priceGroupCount:1,priceGroupVariants:[{color:"Rosa",sizes:[39],unknownSize:false,offers:1},{color:"Azul",sizes:[34,35],unknownSize:false,offers:2}],offer:{id:"daf-39",currentPrice:"299.99",originalPrice:"399.99",discountPercent:25,affiliateUrl:"https://example.com/daf-39",freeShipping:false}}
+ ]};
+ await mockCatalog(page,true,[fixture]);
+ await page.goto('/catalogo');
+ const logo=page.getByTestId('img-logo');
+ await expect(logo).toBeVisible();
+ expect(await logo.evaluate(el=>getComputedStyle(el).clipPath)).toContain("polygon");
+ await expect(page.getByTestId('input-search')).toBeVisible();
+ await expect(page.getByTestId('text-hero-title')).toHaveCount(0);
+ await expect(page.locator('[data-testid^="hero-promo-"]')).toHaveCount(0);
+ const stores=page.getByTestId('model-store-offer');
+ await expect(stores).toHaveCount(2);
+ for(const store of await stores.all()){
+  const name=await store.getByTestId('model-store-name').boundingBox();
+  const price=await store.getByTestId('model-store-price').boundingBox();
+  const variants=await store.getByTestId('model-store-variants').boundingBox();
+  const button=store.getByRole('button',{name:/Abrir oferta de/});
+  const cta=await button.boundingBox();
+  expect(name&&price&&variants&&cta).toBeTruthy();
+  expect(price!.y).toBeGreaterThanOrEqual(name!.y+name!.height);
+  expect(variants!.y).toBeGreaterThanOrEqual(price!.y+price!.height);
+  expect(cta!.y).toBeGreaterThanOrEqual(variants!.y+variants!.height);
+  expect(cta!.height).toBeGreaterThanOrEqual(44);
+  expect(cta!.width).toBeGreaterThanOrEqual(price!.width-1);
+ }
+ await expect(stores.nth(0)).toContainText('295,77');
+ await expect(stores.nth(1)).toContainText('299,99');
+ await expect(stores.nth(1)).toContainText('Nº 39');
+ await expect(stores.nth(1)).toContainText('Nº 34, 35');
+ // Exact links are verified without navigating to or clicking a merchant.
+ await page.evaluate(()=>{window.open=(...args)=>{document.body.dataset.testOpenedUrl=String(args[0]);return null}});
+ await stores.nth(0).getByRole('button',{name:'Abrir oferta de Netshoes'}).click();
+ await expect(page.locator('body')).toHaveAttribute('data-test-opened-url','https://example.com/net-34');
+ await stores.nth(1).getByRole('button',{name:'Abrir oferta de Dafiti BR'}).click();
+ await expect(page.locator('body')).toHaveAttribute('data-test-opened-url','https://example.com/daf-39');
 });
