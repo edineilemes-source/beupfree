@@ -77,7 +77,10 @@ test("PostgreSQL 17 disposable model index: real aggregation, facet counts, hist
    assert.equal(matching[0].model_stores.length,1);assert.equal(matching[0].current_price,"459.99");
    const all=await fixedRepo.getModelOptions(matching[0].model_id,{},1,50);
    assert.equal(all.total,3);assert.deepEqual(all.rows.map(r=>r.current_price),["459.99","474.99","474.99"]);
-   assert.deepEqual(new Set(all.rows.map(r=>r.affiliate_url)),new Set(variants.map(o=>o.affiliateUrl)));
+   // Before independent tracking validation, Netshoes links remain gated.
+   assert.ok(all.rows.every(r=>r.affiliate_url===null));
+   const stored=await tx.query("SELECT payload->>'affiliate_url' link FROM uppulse_model_index.offers WHERE snapshot_id=$1",[fixed.snapshotId]);
+   assert.deepEqual(new Set(stored.rows.map(r=>r.link)),new Set(variants.map(o=>o.affiliateUrl)));
   }finally{await tx.query("ROLLBACK");tx.release()}
 
  }finally{await db.end()}
