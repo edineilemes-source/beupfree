@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {modelIdentity,offerIdentity,type ModelOffer,type ModelIdentity} from "./modelCards";
-import {assignEvidenceModels,assignCandidateEvidence,assignExactCompilerModels,assignReviewedCatalogTitles} from "./modelEvidence";
+import {assignEvidenceModels,assignCandidateEvidence,assignExactCompilerModels,assignReviewedCatalogTitles,assignRepeatedSupplierTitles} from "./modelEvidence";
 import {findSelectedBrandFromField} from "../../shared/product-knowledge/brand-policy";
 import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../../shared/demographicTaxonomy";
 import {COLOR_TAXONOMY_VERSION} from "../../shared/colorTaxonomy";
@@ -51,6 +51,7 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships,onCa
  const titleResult=assignReviewedCatalogTitles(inputs);
  const candidateValidation=assignCandidateEvidence(inputs,titleResult);onCandidateValidation?.(candidateValidation);
  assignExactCompilerModels(inputs);
+ assignRepeatedSupplierTitles(inputs);
  const rows=[];
  for(const {offer:o,identity,brand} of inputs){
   const modelId=hash(identity.key),name=identity.evidence==="SOURCE_ONLY"?identity.name:identity.name+(o.gender==="FEMININO"?" Feminino":o.gender==="MASCULINO"?" Masculino":" Unissex")+(o.ageGroup==="INFANTIL"?" Infantil":o.ageGroup==="BEBE"?" Bebê":"");
