@@ -143,3 +143,26 @@ test("new football model generations are automatically grouped only with the sam
   const separate=buildModelIndex([a,bad],new Map());assert.notEqual(separate[0].modelId,separate[1].modelId);
  }
 });
+
+
+test("Netshoes Revolution 8 Utility repeated supplier title forms one card, with every actual offer intact",()=>{
+ const raw="Tênis Nike Revolution 8 Utility Masculino - Masculino";
+ const make=(id:string,priceCents:number,attrs:Partial<ModelOffer>={}):ModelOffer=>({...n,name:raw,gender:"MASCULINO",ageGroup:"ADULTO",color:null,colors:[],colorFamilyIds:[],size:null,sizes:[],gtin:null,sku:null,priceCents,productKey:id,productId:id,offerId:id,variantKey:id,offerKey:id,affiliateUrl:"https://example.com/"+id,sourceImage:"https://example.com/"+id+".jpg",...attrs});
+ const sample=[make("green",47499),make("brown",47499),make("another",45999,{size:40,sizes:["40"]})];
+ const different=[make("road",47499,{name:"Tênis Nike Revolution 8 Masculino - Masculino"}),make("7",47499,{name:"Tênis Nike Revolution 7 Utility Masculino - Masculino"}),make("wide",47499,{name:"Tênis Nike Revolution 8 Utility Wide Masculino - Masculino"}),make("woman",47499,{name:"Tênis Nike Revolution 8 Utility Feminino - Feminino",gender:"FEMININO"}),make("unknown",47499,{ageGroup:null})];
+ const rows=buildModelIndex([...sample,...different],new Map());
+ assert.equal(new Set(rows.slice(0,3).map(r=>r.modelId)).size,1);
+ assert.equal(rows[0].name,"Nike Revolution 8 Utility Masculino");
+ assert.equal(new Set(rows.map(r=>r.modelId)).size,6);
+ assert.deepEqual(rows.slice(0,3).map(r=>[r.offerId,r.priceCents,r.size,r.payload.affiliate_url,r.payload.primary_image_url]),sample.map(o=>[o.offerId,o.priceCents,o.size,o.affiliateUrl,o.sourceImage]));
+ // Both age-unknown rows can share the exact merchant title, but cannot
+ // join adult or other source/merchant groups based on missing metadata.
+ const unknown=[make("u1",47499,{ageGroup:null}),make("u2",47499,{ageGroup:null})];
+ const unknownRows=buildModelIndex([...sample,...unknown,make("u3",47499,{ageGroup:null,provider:"awin",merchantKey:"d",merchant:"Dafiti"})],new Map());
+ assert.equal(unknownRows[3].modelId,unknownRows[4].modelId);
+ assert.notEqual(unknownRows[3].modelId,unknownRows[0].modelId);
+ assert.notEqual(unknownRows[3].modelId,unknownRows[5].modelId);
+ assert.equal(unknownRows[3].ageGroup,null);
+ const conflict=make("conflict",47499,{name:"Tênis Nike Revolution 8 Utility Masculino - Feminino"});
+ assert.notEqual(buildModelIndex([sample[0],conflict],new Map())[0].modelId,buildModelIndex([sample[0],conflict],new Map())[1].modelId);
+});
