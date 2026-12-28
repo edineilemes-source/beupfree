@@ -61,6 +61,25 @@ test("PostgreSQL 17 disposable model index: real aggregation, facet counts, hist
   const options=await repo.getModelOptions(cards[0].model_id,{},1,50);assert.equal(options.total,3);assert.equal(options.rows[0].current_price,"199.90");
   const sorted=await repo.listProducts({page:1,pageSize:1,sort:"price-asc"});assert.equal(sorted[0].current_price,"159.90");
   await assert.rejects(db.query("UPDATE uppulse_price_history.observations SET price_cents=1"),/PRICE_HISTORY_IMMUTABLE/);
+  // Same exact model name in distinct Netshoes source products, without
+  // confirmed size or color, is the screenshot regression. Verify the
+  // real query and pagination from the materialized index, not a UI hack.
+  const utility="Tênis Nike Revolution 8 Utility Masculino - Masculino";
+  const variants=[47499,47499,45999].map((priceCents,i):ModelOffer=>({...base,name:utility,gender:"MASCULINO",ageGroup:null,color:null,colors:[],colorFamilyIds:[],size:null,sizes:[],gtin:null,sku:null,productKey:"u"+i,productId:"u"+i,offerId:"u"+i,offerKey:"u"+i,variantKey:"u"+i,priceCents,affiliateUrl:"https://example.com/u"+i}));
+  const tx=await db.connect();
+  try{
+   await tx.query("BEGIN");
+   const fixed=await persistModelIndex(tx,"d".repeat(40),now,buildModelIndex(variants,new Map()));
+   assert.equal(fixed.models,1);assert.equal(fixed.offers,3);
+   const fixedRepo=new PgModelIndexRepository(tx,fixed.snapshotId,fallback,false);
+   const matching=await fixedRepo.listProducts({page:1,pageSize:21,sort:"price-asc",search:"Revolution 8 Utility"});
+   assert.equal(matching.length,1);assert.equal(matching[0].model_offer_count,3);
+   assert.equal(matching[0].model_stores.length,1);assert.equal(matching[0].current_price,"459.99");
+   const all=await fixedRepo.getModelOptions(matching[0].model_id,{},1,50);
+   assert.equal(all.total,3);assert.deepEqual(all.rows.map(r=>r.current_price),["459.99","474.99","474.99"]);
+   assert.deepEqual(new Set(all.rows.map(r=>r.affiliate_url)),new Set(variants.map(o=>o.affiliateUrl)));
+  }finally{await tx.query("ROLLBACK");tx.release()}
+
  }finally{await db.end()}
 });
 
