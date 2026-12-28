@@ -1,0 +1,26 @@
+name: UpPulse Vitrine Compacta
+on:
+  pull_request:
+    paths:
+      - 'client/src/components/Header.tsx'
+      - 'client/src/components/ModelComparison.tsx'
+      - 'client/src/pages/CatalogV2.tsx'
+      - 'client/src/components/CatalogFilterSidebarV2.tsx'
+      - 'tests/e2e/filters-v3/**'
+      - '.github/workflows/uppulse-vitrine-compacta.yml'
+permissions:
+  contents: read
+jobs:
+  visual-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config=playwright.filters-v3.config.ts --grep 'compact storefront'
