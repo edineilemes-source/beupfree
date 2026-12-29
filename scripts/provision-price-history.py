@@ -79,8 +79,15 @@ RESERVE=int(1.5*1024**3)
 def free_bytes():
  return min(shutil.disk_usage("/workspaces").free,shutil.disk_usage("/").free)
 
+def bridge_state_dir():
+ # The installer uses Git metadata, including when checkout is a worktree.
+ git_dir=pathlib.Path(run(["git","-C","/workspaces/uppulse-homologacao/missao9/codigo","rev-parse","--absolute-git-dir"]))
+ root=git_dir/"uppulse-bridge"
+ if not git_dir.is_absolute() or not root.is_dir() or root.is_symlink() or root.stat().st_uid!=os.getuid():raise RuntimeError("MODEL_RETENTION_PROTECTION")
+ return root
+
 def protected_snapshots():
- root=pathlib.Path.home()/".local/state/uppulse-bridge"
+ root=bridge_state_dir()
  ids=set()
  receipt=root/"model-index-receipt.json"
  if receipt.exists():
