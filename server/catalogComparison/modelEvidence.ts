@@ -259,12 +259,18 @@ function catalogTitleKey(i:Input,universal=false){
   if(presentation.has(w)||allowedSport.has(w))continue;
   if(w.split("-").every(x=>sourceColors.has(x)))continue;
   if(universal&&at===expected.length){
+   // Known color words after a reviewed exact model are title metadata,
+   // even when the particular merchant did not provide variant color.
+   // Never copy these words into the actual offer's color field.
+   const isColor=(token:string)=>Boolean(token)&&token.split("-").every(x=>sourceColors.has(x)||reviewed&&simpleColors.has(x));
+   if(reviewed&&isColor(w))continue;
+   if(w==="e"&&isColor(words[n-1])&&isColor(words[n+1]))continue;
    const color=suffixColors.find(p=>p.every((x,j)=>words[n+j]===x));
    if(color){n+=color.length-1;continue}
    if(w==="incolor")continue;
    if(/^(?:1[6-9]|[2-4]\d|5[0-5])(?:[.-]5)?$/.test(w)&&(["tam","tamanho","numero"].includes(words[n-1]??"")||words[n+1]==="br"))continue;
   }
-  if(at===expected.length&&/^\d{2}$/.test(w)&&[...(o.titleSizes??[]),...(o.size===null?[]:[String(o.size)])].includes(w)&&(["tam","tamanho","numero"].includes(words[n-1]??"")||expected.some(x=>/\d/.test(x))))continue;
+  if(at===expected.length&&/^\d{2}$/.test(w)&&[...(o.titleSizes??[]),...(o.size===null?[]:[String(o.size)])].includes(w)&&(["tam","tamanho","numero"].includes(words[n-1]??"")||expected.some(x=>/\d/.test(x)||universal&&/^(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xxi)$/.test(x))))continue;
   // Do not erase TR, GTX, TF/TT, FG/AG, IC/IN, versions, edition names,
   // arbitrary adjectives, or unconfirmed numeric suffixes.
   return null;
@@ -286,7 +292,9 @@ export function assignReviewedCatalogTitles(inputs:Input[]){
  const reject=new Set<string>();
  for(const rows of gtins.values()){
   const k=keys.get(rows[0]);
-  if(!k||rows.some(r=>keys.get(r)!==k))for(const r of rows)if(keys.has(r))reject.add(r.identity.key);
+  const sizes=new Set(rows.flatMap(r=>r.offer.size===null?[]:[r.offer.size]));
+  const colors=rows.map(r=>r.offer.colorFamilyIds??[]).filter(c=>c.length);
+  if(!k||rows.some(r=>keys.get(r)!==k)||sizes.size>1||colors.some(a=>colors.some(b=>!a.some(x=>b.includes(x)))))for(const r of rows)if(keys.has(r))reject.add(r.identity.key);
  }
  for(const [card,rows] of byCard){
   const k=keys.get(rows[0]);
