@@ -15,7 +15,7 @@ READER="uppulse_model_reader"
 phase="VALIDATE_SCOPE"
 NODE_PHASES={"VALIDATE_SCOPE","READ_AWIN","READ_RAKUTEN","MEMBERSHIPS_AWIN","MEMBERSHIPS_RAKUTEN","BUILD_INDEX","VERIFY_COVERAGE","BUILD_BATCH","CONNECT_HISTORY","VERIFY_DESTINATION","APPEND_AWIN","APPEND_RAKUTEN","PERSIST_INDEX","COMMIT_HISTORY"}
 NODE_CODES={"SQL_ERROR","NODE_ERROR","ECONNREFUSED","ETIMEDOUT","ECONNRESET","ENOMEM","ENOSPC","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_DATABASE_SCOPE","MODEL_CAPTURE_SHA","PRICE_HISTORY_EMPTY_SOURCE","PRICE_BATCH_INVALID","PRICE_BATCH_TIME","PRICE_BATCH_CONFLICT","PRICE_BATCH_HASH","PRICE_BATCH_REPLAY_CONFLICT","PRICE_OBSERVATION_INVALID","PRICE_OBSERVATION_REVIEW","MODEL_INDEX_DUPLICATE_OFFER","MODEL_INDEX_EMPTY","MODEL_INDEX_INVALID","MODEL_INDEX_COUNT","PRICE_HISTORY_DESTINATION_IDENTITY"}
-PROVISION_CODES={"PRICE_HISTORY_DISK_RESERVE","PRICE_HISTORY_PRIVATE_PERMISSIONS","PRICE_HISTORY_UNOWNED_RESOURCE","PRICE_HISTORY_STATE","PRICE_HISTORY_VOLUME_OWNER","PRICE_HISTORY_CONTAINER_OWNER","PRICE_HISTORY_SOURCE_FINGERPRINT","PRICE_HISTORY_ENV","PRICE_HISTORY_CONTAINER_SCOPE","PRICE_HISTORY_NOT_READY","PRICE_HISTORY_DATABASE_SCOPE","PRICE_HISTORY_ROLE","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_RESULT","PRICE_HISTORY_COMMAND_FAILED","PRICE_HISTORY_CAPTURE_FAILED"}
+PROVISION_CODES={"PRICE_HISTORY_DISK_RESERVE","PRICE_HISTORY_PRIVATE_PERMISSIONS","PRICE_HISTORY_UNOWNED_RESOURCE","PRICE_HISTORY_STATE","PRICE_HISTORY_VOLUME_OWNER","PRICE_HISTORY_CONTAINER_OWNER","PRICE_HISTORY_SOURCE_FINGERPRINT","PRICE_HISTORY_ENV","PRICE_HISTORY_CONTAINER_SCOPE","PRICE_HISTORY_NOT_READY","PRICE_HISTORY_DATABASE_SCOPE","PRICE_HISTORY_ROLE","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_RESULT","PRICE_HISTORY_COMMAND_FAILED","PRICE_HISTORY_CAPTURE_FAILED","MODEL_RETENTION_PROTECTION"}
 class Blocked(RuntimeError):
  def __init__(self,stage,code,sqlstate=None):
   self.report={"status":"PRIVATE_HISTORY_CAPTURE_BLOCKED","phase":stage,"code":code,"sqlstate":sqlstate}
@@ -73,10 +73,73 @@ def state():
  if set(s)!={"owner","admin","writer","reader"} or not all(isinstance(v,str) and re.fullmatch("[a-f0-9]{64}",v) for v in s.values()):raise RuntimeError("PRICE_HISTORY_STATE")
  return s
 
+# Only the bridge's immutable receipt and managed preview may pin extra copies.
+# Never read or report connection secrets from process environment.
+RESERVE=int(1.5*1024**3)
+def free_bytes():
+ return min(shutil.disk_usage("/workspaces").free,shutil.disk_usage("/").free)
+
+def bridge_state_dir():
+ # The installer uses Git metadata, including when checkout is a worktree.
+ git_dir=pathlib.Path(run(["git","-C","/workspaces/uppulse-homologacao/missao9/codigo","rev-parse","--absolute-git-dir"]))
+ root=git_dir/"uppulse-bridge"
+ if not git_dir.is_absolute() or not root.is_dir() or root.is_symlink() or root.stat().st_uid!=os.getuid():raise RuntimeError("MODEL_RETENTION_PROTECTION")
+ return root
+
+def protected_snapshots():
+ root=bridge_state_dir()
+ ids=set()
+ receipt=root/"model-index-receipt.json"
+ if receipt.exists():
+  owned_file(receipt)
+  data=json.loads(receipt.read_text())
+  sid=(data.get("modelIndex") or {}).get("snapshotId","")
+  if data.get("status")!="PRIVATE_HISTORY_CAPTURED" or data.get("missingProducts")!=0 or not re.fullmatch(r"[a-f0-9]{64}",sid):
+   raise RuntimeError("MODEL_RETENTION_PROTECTION")
+  ids.add(sid)
+ preview=root/"preview-5017.json"
+ if preview.exists():
+  st=preview.lstat()
+  if st.st_uid!=os.getuid() or not stat.S_ISREG(st.st_mode):raise RuntimeError("MODEL_RETENTION_PROTECTION")
+  data=json.loads(preview.read_text());pid=data.get("pid")
+  if type(pid) is not int or pid<=1:raise RuntimeError("MODEL_RETENTION_PROTECTION")
+  proc=pathlib.Path("/proc")/str(pid)
+  try:
+   stamp=(proc/"stat").read_text().rsplit(") ",1)[1].split()[19]
+   if stamp==data.get("start"):
+    values=[item.split(b"=",1)[1] for item in (proc/"environ").read_bytes().split(b"\x00") if item.startswith(b"UPPULSE_MODEL_INDEX_SNAPSHOT_ID=")]
+    if len(values)!=1 or not re.fullmatch(rb"[a-f0-9]{64}",values[0]):raise RuntimeError("MODEL_RETENTION_PROTECTION")
+    ids.add(values[0].decode("ascii"))
+  except FileNotFoundError:pass # stopped preview: the receipt still pins restart
+ return sorted(ids)
+
+def maintain_index(sql):
+ global phase
+ phase="MODEL_RETENTION"
+ before=free_bytes()
+ if before<256*1024**2:raise RuntimeError("PRICE_HISTORY_DISK_RESERVE")
+ ids=protected_snapshots()
+ literal="ARRAY["+",".join("'"+x+"'" for x in ids)+"]::text[]"
+ result=json.loads(sql("SET lock_timeout='5s'; SET statement_timeout='180s'; SELECT uppulse_model_index.prune_snapshots("+literal+");",timeout=200))
+ if result["removedSnapshots"]:
+  # Reuse dead pages immediately; only this disposable relation is vacuumed.
+  sql("SET lock_timeout='5s'; SET statement_timeout='120s';\nVACUUM (ANALYZE) uppulse_model_index.offers;",timeout=150)
+ # VACUUM FULL rewrites only the disposable offers table (including its
+ # indexes). It requires an exclusive lock and extra space for WAL + rewrite.
+ # Only attempt when the conservative retained-row estimate fits.
+ if result["removedSnapshots"] or free_bytes()<RESERVE:
+  estimate=int(sql("SELECT coalesce(sum(pg_column_size(o)::bigint+1024),0) FROM uppulse_model_index.offers o;",timeout=90))
+  size=int(sql("SELECT pg_total_relation_size('uppulse_model_index.offers');"))
+  if size>estimate and free_bytes()>3*estimate+256*1024**2:
+   phase="MODEL_COMPACTION"
+   sql("SET lock_timeout='3s'; SET statement_timeout='180s'; SET maintenance_work_mem='64MB'; SET max_parallel_maintenance_workers=0;\nVACUUM FULL uppulse_model_index.offers;",timeout=200)
+ result.update({"freeBeforeBytes":before,"freeAfterBytes":free_bytes()})
+ return result
+
 def provision():
  global phase
  phase="CHECK_DISK"
- if min(shutil.disk_usage("/workspaces").free,shutil.disk_usage("/").free)<int(1.5*1024**3):raise RuntimeError("PRICE_HISTORY_DISK_RESERVE")
+ if free_bytes()<RESERVE and not inspect("container",NAME):raise RuntimeError("PRICE_HISTORY_DISK_RESERVE")
  phase="VERIFY_STATE";s=state();v=inspect("volume",VOLUME);c=inspect("container",NAME)
  if v and (v.get("Labels") or {}).get(LABEL)!=s["owner"]:raise RuntimeError("PRICE_HISTORY_VOLUME_OWNER")
  if c and ((c["Config"].get("Labels") or {}).get(LABEL)!=s["owner"] or not v):raise RuntimeError("PRICE_HISTORY_CONTAINER_OWNER")
@@ -101,7 +164,7 @@ def provision():
   if p.returncode==0:break
   time.sleep(1)
  else:raise RuntimeError("PRICE_HISTORY_NOT_READY")
- def sql(q):return run(["docker","exec","-i",NAME,"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-U","postgres","-d",DB],data=q)
+ def sql(q,timeout=60):return run(["docker","exec","-i",NAME,"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-U","postgres","-d",DB],data=q,timeout=timeout)
  phase="VERIFY_DATABASE"
  if sql("SELECT current_database()='"+DB+"' AND current_setting('server_version_num')::int/10000=17 AND to_regclass('public.products') IS NULL AND to_regclass('public.offers') IS NULL;")!="t":raise RuntimeError("PRICE_HISTORY_DATABASE_SCOPE")
  phase="VERIFY_ROLES"
@@ -115,13 +178,16 @@ def provision():
  for name in ("uppulse-price-history.sql","uppulse-model-index.sql"):sql((ROOT/"scripts"/"sql"/name).read_text())
  phase="GRANT_ROLES"
  sql("GRANT USAGE ON SCHEMA uppulse_price_history,uppulse_model_index TO "+WRITER+","+READER+"; GRANT SELECT,INSERT ON ALL TABLES IN SCHEMA uppulse_price_history,uppulse_model_index TO "+WRITER+"; GRANT UPDATE ON uppulse_model_index.active TO "+WRITER+"; GRANT SELECT ON ALL TABLES IN SCHEMA uppulse_price_history,uppulse_model_index TO "+READER+";")
- return s
+ retention=maintain_index(sql)
+ phase="CHECK_DISK"
+ if free_bytes()<RESERVE:raise RuntimeError("PRICE_HISTORY_DISK_RESERVE")
+ return s,retention
 
 def main():
  global phase
  phase="VALIDATE_SCOPE"
  if sys.argv!=[sys.argv[0],"--capture-private-preview"] or os.environ.get("CODESPACES")!="true" or not re.fullmatch("[a-f0-9]{40}",os.environ.get("UPPULSE_PREVIEW_SOURCE_SHA","")):raise RuntimeError("PRICE_HISTORY_EXPLICIT_SCOPE")
- s=provision();env=dict(os.environ);env["UPPULSE_PRICE_HISTORY_DATABASE_URL"]="postgresql://"+WRITER+":"+s["writer"]+"@127.0.0.1:"+PORT+"/"+DB
+ s,retention=provision();env=dict(os.environ);env["UPPULSE_PRICE_HISTORY_DATABASE_URL"]="postgresql://"+WRITER+":"+s["writer"]+"@127.0.0.1:"+PORT+"/"+DB
  # The capture itself uses read-only connections for 5436 and 5437.
  phase="RUN_CAPTURE"
  p=subprocess.run(["node","--import","tsx","scripts/price-history-capture.ts","--capture-private-preview"],cwd=ROOT,env=env,capture_output=True,text=True,timeout=900)
@@ -129,6 +195,7 @@ def main():
  phase="CHECK_RESULT"
  result=json.loads(p.stdout)
  if result.get("status")!="PRIVATE_HISTORY_CAPTURED" or result.get("sourceDbWrites")!=0 or result.get("published")!=0:raise RuntimeError("PRICE_HISTORY_RESULT")
+ result["modelRetention"]=retention
  print(json.dumps(result,ensure_ascii=False))
 if __name__=="__main__":
  try:main()
