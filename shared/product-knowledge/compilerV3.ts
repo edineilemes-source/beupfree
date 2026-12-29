@@ -4,7 +4,7 @@ import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
 import {findReviewedModelV3,findReviewedCasualV3,requiresFamilyReviewV3} from "./reviewedModelsV3";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.8-20261229";
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.9-20261229";
 export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[];titleSizes?:string[];titleColors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
@@ -33,7 +33,10 @@ function sportEvidence(input:V3Input):SportFilterLabel[]{
 function extractModelV3(input:V3Input,brand:string):string|null{
  // Retain the exact model expression including decimal/roman/version suffixes.
  // Drop only explicit metadata, recognized colors and a terminal size corroborated by projection.
- const titleWithoutExplicitSize=normalized(input.name).replace(/\b(?:1[5-9]|[2-4]\d|5[0-5])(?:[.,]5)?\s*br\s*$/,"").replace(/\b(?:liso|lisa|estampado|estampada|geometrico|geometrica)\s*$/,"");
+ // Normalize ordinal size markers before NFKD turns Nº into "no". Strip only
+ // explicitly labelled Brazilian shoe sizes, including half sizes, never a model number.
+ const marked=input.name.replace(/\bn[º°]\s*/gi," numero ").replace(/\b(?:nro|num)\.?\s*(?=[:\d])/gi," numero ");
+ const titleWithoutExplicitSize=normalized(marked).replace(/\b(?:tamanho|tam\.?|numero)\s*[:.-]?\s*(?:1[6-9]|[2-4]\d|5[0-5])(?:[.,]5)?(?:\s*br)?(?=$|[^a-z0-9.,])/g," ").replace(/\b(?:1[5-9]|[2-4]\d|5[0-5])(?:[.,]5)?\s*br\s*$/,"").replace(/\b(?:liso|lisa|estampado|estampada|geometrico|geometrica)\s*$/,"");
  let words:string[]=titleWithoutExplicitSize.match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
  const alias=fold(input.brand??brand).split(" ").filter(Boolean);
  for(let i=0;alias.length&&i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);i--;}
