@@ -265,3 +265,11 @@ test("V3.9 unknown-demographic residual exact model consolidates only within its
  assert.notEqual(r[0].modelId,r[2].modelId);assert.notEqual(r[0].modelId,r[3].modelId);
  assert.equal(r[0].gender,null);assert.equal(r[0].ageGroup,null);
 });
+
+test("V3.9 confirmed non-running category prefix does not fragment exact numbered models",()=>{
+ const make=(base:ModelOffer,id:string,title:string,attrs:Partial<ModelOffer>={}):ModelOffer=>({...base,brand:"Mizuno",name:title,gender:"MASCULINO",ageGroup:"ADULTO",activities:["VOLLEYBALL"],sku:null,gtin:null,productId:id,productKey:id,offerId:id,offerKey:id,variantKey:id,size:40,sizes:["40"],color:null,colors:[],colorFamilyIds:[],...attrs});
+ const a=make(d,"a","Tênis de Vôlei Mizuno Thunder 9 Preto"),b=make(n,"b","Tênis Mizuno Thunder 9 Azul");
+ const c=make(n,"c","Tênis Mizuno Thunder 9 Trail Azul",{activities:["TRAIL"]});
+ const r=buildModelIndex([a,b,c],new Map());
+ assert.equal(r[0].modelId,r[1].modelId);assert.notEqual(r[0].modelId,r[2].modelId);
+});
