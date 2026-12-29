@@ -4,8 +4,8 @@ import {compileProductName} from "./compiler";
 import {compileProductNameV2} from "./compilerV2";
 import {findReviewedModelV3,findReviewedCasualV3,requiresFamilyReviewV3} from "./reviewedModelsV3";
 
-export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.7-20261221";
-export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[]};
+export const COMPILER_V3_VERSION="uppulse-sports-discovery-v3.8-20261229";
+export type V3Input={name:string;brand:string|null;merchant:string;universe:string;style:string;activities:string[];sizes?:string[];colors?:string[];titleSizes?:string[];titleColors?:string[]};
 const fold=normalizeBrandPolicyName;
 const normalized=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const nonFootwear=/\b(?:kit|packs?|camisas?|camisetas?|bolas?|raquetes?|meias?|bermudas?|mochilas?|bolsas?|bones?|sandalias?|chinelos?|sapatenis|sapato social|mocassins?)\b/;
@@ -37,10 +37,10 @@ function extractModelV3(input:V3Input,brand:string):string|null{
  let words:string[]=titleWithoutExplicitSize.match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
  const alias=fold(input.brand??brand).split(" ").filter(Boolean);
  for(let i=0;alias.length&&i<=words.length-alias.length;i++)if(alias.every((x,j)=>fold(words[i+j])===x)){words.splice(i,alias.length);i--;}
- const sizes=new Set((input.sizes??[]).map(x=>String(Number(x))));
+ const sizes=new Set((input.titleSizes??input.sizes??[]).map(x=>String(Number(x))));
  // Structured colour values are merchant metadata, not a global stopword list.
  // "Carbon" may be a colour field AND a meaningful model token (Racer Carbon 3).
- const colorPhrases=(input.colors??[]).map(x=>fold(x).split(" ").filter(t=>t&&!stop.has(t))).filter(x=>x.length>0).sort((a,b)=>b.length-a.length);
+ const colorPhrases=(input.titleColors??input.colors??[]).map(x=>fold(x).split(" ").filter(t=>t&&!stop.has(t))).filter(x=>x.length>0).sort((a,b)=>b.length-a.length);
  const isKnown=()=>Boolean(findReviewedModelV3(brand,words.join(" "))||findReviewedCasualV3(brand,words.join(" ")));
  const stripTrailingColor=()=>{
   if(isKnown())return;
@@ -57,12 +57,20 @@ function extractModelV3(input:V3Input,brand:string):string|null{
  words=words.filter(w=>!stop.has(w)&&w!=="off-white"&&!(w.includes("-")&&w.split("-").every(t=>stop.has(t))));
  stripTrailingColor();
  if(brand==="Adidas")words=words.map(w=>w.replace(/^(sl|rc)(\d+)$/,"$1 $2")).flatMap(w=>w.split(" "));
- // A bare final size is removable only with structured corroboration or the
- // observed manufacturer title format. Keep a lone model number (e.g. 530).
+ // A numeric suffix is not necessarily a shoe size. Preserve a lone
+ // generation (Pegasus 40, Gel Nimbus 26, 1080), even if it equals an
+ // offer's size. A second number after a complete model can be stripped
+ // when corroborated by size metadata or by exact reviewed model + color.
  const last=words.at(-1)??"";
- if(words.length>1&&/^(?:1[6-9]|[2-4]\d)$/.test(last)&&
-   (sizes.has(last)||brand==="Olympikus"&&/^Olympikus(?: BR)?$/i.test(input.merchant))&&!isKnown()&&
-   !(brand==="Asics"&&/^(?:gel[- ]?(?:nimbus|cumulus|kayano)|gel (?:nimbus|cumulus|kayano))$/.test(words.slice(0,-1).join(" "))))words.pop();
+ const preceding=words.slice(0,-1);
+ const complete=preceding.some(w=>/\d/.test(w)||/^(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xxi)$/.test(w));
+ const knownPrefix=Boolean(findReviewedModelV3(brand,preceding.join(" ")));
+ const raw=normalized(input.name);
+ const suffix=/^\d{2}(?:[.,]5)?$/.test(last)?raw.match(new RegExp("(?:^|[^a-z0-9])"+last+"(?:\\s+|\\s*[-–—]\\s*)([^0-9]+)$")):null;
+ const confirmedColors=(input.titleColors??input.colors??[]).map(fold).filter(Boolean);
+ const colorAfter=Boolean(suffix&&confirmedColors.some(color=>fold(suffix[1])===color));
+ if(words.length>1&&/^(?:1[6-9]|[2-4]\d|5[0-5])(?:[.,]5)?$/.test(last)&&!isKnown()&&
+   ((complete||knownPrefix)&&sizes.has(String(Number(last.replace(",",".")))||last)||knownPrefix&&complete&&colorAfter))words.pop();
  stripTrailingColor();
  // Do not silently delete alphanumeric model tokens: 1080V13 is not a SKU.
  words=words.map(w=>w.replace(/^(\d{3,4})v(\d+)$/,"$1 v$2")).flatMap(w=>w.split(" "));
