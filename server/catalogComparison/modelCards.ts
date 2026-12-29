@@ -28,10 +28,11 @@ export function withProductTitleEvidence(offers:readonly ModelOffer[]):ModelOffe
  for(const o of offers){
   const k=key(o),g=groups.get(k)??{sizes:new Set<string>(),colors:new Set<string>()};
   if(o.size!==null&&Number.isFinite(o.size)&&o.size>0)g.sizes.add(String(o.size));
-  if(o.colorFamilyIds?.length)for(const color of [o.color,...(o.colors??[])])if(color)g.colors.add(color);
+  for(const color of o.colors??[])if(color)g.colors.add(color);
+  if(o.color&&o.colorFamilyIds?.length)g.colors.add(o.color);
   groups.set(k,g);
  }
- return offers.map(o=>{const g=groups.get(key(o))!;return {...o,titleSizes:[...g.sizes].sort(),titleColors:[...new Set([...g.colors,...(o.colors??[])])].sort()}});
+ return offers.map(o=>{const g=groups.get(key(o))!;return {...o,titleSizes:[...g.sizes].sort(),titleColors:[...g.colors].sort()}});
 }
 export function titleDemographicsAgree(o:ModelOffer){
  const title=o.name.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
