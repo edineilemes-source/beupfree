@@ -170,13 +170,13 @@ test("retention removes only disposable snapshots, keeps active/rollback/live an
   const next=await make("2026-12-23T12:00:00.000Z");
   await client.query("SAVEPOINT denial");
   await client.query("SET LOCAL ROLE model_fixture_writer");
-  await assert.rejects(client.query("SELECT uppulse_model_index.prune_snapshots($1)",[[live.snapshotId]]),/permission denied/);
+  await assert.rejects(client.query("SELECT uppulse_model_index.compact_snapshots($1)",[[live.snapshotId]]),/permission denied/);
   await client.query("ROLLBACK TO SAVEPOINT denial");
   await client.query("SAVEPOINT invalid");
-  await assert.rejects(client.query("SELECT uppulse_model_index.prune_snapshots($1)",[["f".repeat(64)]]),/MODEL_RETENTION_MISSING_PROTECTION/);
+  await assert.rejects(client.query("SELECT uppulse_model_index.compact_snapshots($1)",[["f".repeat(64)]]),/MODEL_RETENTION_MISSING_PROTECTION/);
   await client.query("ROLLBACK TO SAVEPOINT invalid");
   const protection=[live.snapshotId];
-  const result=(await client.query("SELECT uppulse_model_index.prune_snapshots($1) result",[protection])).rows[0].result;
+  const result=(await client.query("SELECT uppulse_model_index.compact_snapshots($1) result",[protection])).rows[0].result;
   assert.equal(result.removedSnapshots,2);assert.equal(result.removedOffers,5);
   assert.deepEqual((await client.query("SELECT id FROM uppulse_model_index.snapshots ORDER BY id")).rows.map(r=>r.id),[live.snapshotId,rollback.snapshotId,next.snapshotId].sort());
   assert.equal((await client.query("SELECT count(*)::int n FROM uppulse_model_index.offers WHERE snapshot_id=ANY($1)",[[obsolete.snapshotId,active]])).rows[0].n,0);
@@ -184,6 +184,19 @@ test("retention removes only disposable snapshots, keeps active/rollback/live an
   assert.equal((await client.query("SELECT payload->>'affiliate_url' link,price_cents::int price,colors,size::int size FROM uppulse_model_index.offers WHERE snapshot_id=$1",[live.snapshotId])).rows[0].link,base.affiliateUrl);
   assert.deepEqual((await client.query("SELECT * FROM uppulse_price_history.observations ORDER BY batch_id,provider,merchant_key,variant_key,offer_key")).rows,before);
   assert.deepEqual((await client.query("SELECT * FROM uppulse_price_history.batches ORDER BY batch_id")).rows,batches);
-  assert.deepEqual((await client.query("SELECT uppulse_model_index.prune_snapshots($1) result",[protection])).rows[0].result,{removedSnapshots:0,removedOffers:0});
+  assert.deepEqual((await client.query("SELECT uppulse_model_index.compact_snapshots($1) result",[protection])).rows[0].result,{removedSnapshots:0,removedOffers:0});
+  assert.equal((await client.query("SELECT relkind FROM pg_class WHERE oid='uppulse_model_index.offers'::regclass")).rows[0].relkind,"p");
+  await client.query("SET LOCAL ROLE model_fixture_writer");
+  const future=await make("2026-12-24T12:00:00.000Z");
+  await client.query("RESET ROLE");
+  assert.equal((await client.query("SELECT count(*)::int n FROM uppulse_model_index.offers_incoming")).rows[0].n,1);
+  assert.deepEqual((await client.query("SELECT uppulse_model_index.compact_snapshots($1) result",[protection])).rows[0].result,{removedSnapshots:1,removedOffers:1});
+  assert.equal((await client.query("SELECT count(*)::int n FROM uppulse_model_index.offers_incoming")).rows[0].n,0);
+  assert.deepEqual((await client.query("SELECT id FROM uppulse_model_index.snapshots ORDER BY id")).rows.map(r=>r.id),[live.snapshotId,next.snapshotId,future.snapshotId].sort());
+  assert.equal((await client.query("SELECT count(*)::int n FROM uppulse_model_index.offers")).rows[0].n,3);
+  await client.query("SET LOCAL ROLE model_fixture_reader");
+  assert.equal((await client.query("SELECT count(*)::int n FROM uppulse_model_index.offers")).rows[0].n,3);
+  await client.query("RESET ROLE");
+  assert.deepEqual((await client.query("SELECT * FROM uppulse_price_history.observations ORDER BY batch_id,provider,merchant_key,variant_key,offer_key")).rows,before);
  }finally{await client.query("ROLLBACK");client.release();await db.end()}
 });

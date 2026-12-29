@@ -15,7 +15,7 @@ READER="uppulse_model_reader"
 phase="VALIDATE_SCOPE"
 NODE_PHASES={"VALIDATE_SCOPE","READ_AWIN","READ_RAKUTEN","MEMBERSHIPS_AWIN","MEMBERSHIPS_RAKUTEN","BUILD_INDEX","VERIFY_COVERAGE","BUILD_BATCH","CONNECT_HISTORY","VERIFY_DESTINATION","APPEND_AWIN","APPEND_RAKUTEN","PERSIST_INDEX","COMMIT_HISTORY"}
 NODE_CODES={"SQL_ERROR","NODE_ERROR","ECONNREFUSED","ETIMEDOUT","ECONNRESET","ENOMEM","ENOSPC","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_DATABASE_SCOPE","MODEL_CAPTURE_SHA","PRICE_HISTORY_EMPTY_SOURCE","PRICE_BATCH_INVALID","PRICE_BATCH_TIME","PRICE_BATCH_CONFLICT","PRICE_BATCH_HASH","PRICE_BATCH_REPLAY_CONFLICT","PRICE_OBSERVATION_INVALID","PRICE_OBSERVATION_REVIEW","MODEL_INDEX_DUPLICATE_OFFER","MODEL_INDEX_EMPTY","MODEL_INDEX_INVALID","MODEL_INDEX_COUNT","PRICE_HISTORY_DESTINATION_IDENTITY"}
-PROVISION_CODES={"PRICE_HISTORY_DISK_RESERVE","PRICE_HISTORY_PRIVATE_PERMISSIONS","PRICE_HISTORY_UNOWNED_RESOURCE","PRICE_HISTORY_STATE","PRICE_HISTORY_VOLUME_OWNER","PRICE_HISTORY_CONTAINER_OWNER","PRICE_HISTORY_SOURCE_FINGERPRINT","PRICE_HISTORY_ENV","PRICE_HISTORY_CONTAINER_SCOPE","PRICE_HISTORY_NOT_READY","PRICE_HISTORY_DATABASE_SCOPE","PRICE_HISTORY_ROLE","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_RESULT","PRICE_HISTORY_COMMAND_FAILED","PRICE_HISTORY_CAPTURE_FAILED","MODEL_RETENTION_PROTECTION"}
+PROVISION_CODES={"PRICE_HISTORY_DISK_RESERVE","PRICE_HISTORY_PRIVATE_PERMISSIONS","PRICE_HISTORY_UNOWNED_RESOURCE","PRICE_HISTORY_STATE","PRICE_HISTORY_VOLUME_OWNER","PRICE_HISTORY_CONTAINER_OWNER","PRICE_HISTORY_SOURCE_FINGERPRINT","PRICE_HISTORY_ENV","PRICE_HISTORY_CONTAINER_SCOPE","PRICE_HISTORY_NOT_READY","PRICE_HISTORY_DATABASE_SCOPE","PRICE_HISTORY_ROLE","PRICE_HISTORY_EXPLICIT_SCOPE","PRICE_HISTORY_RESULT","PRICE_HISTORY_COMMAND_FAILED","PRICE_HISTORY_CAPTURE_FAILED","PRICE_HISTORY_STATE"}
 class Blocked(RuntimeError):
  def __init__(self,stage,code,sqlstate=None):
   self.report={"status":"PRIVATE_HISTORY_CAPTURE_BLOCKED","phase":stage,"code":code,"sqlstate":sqlstate}
@@ -83,7 +83,7 @@ def bridge_state_dir():
  # The installer uses Git metadata, including when checkout is a worktree.
  git_dir=pathlib.Path(run(["git","-C","/workspaces/uppulse-homologacao/missao9/codigo","rev-parse","--absolute-git-dir"]))
  root=git_dir/"uppulse-bridge"
- if not git_dir.is_absolute() or not root.is_dir() or root.is_symlink() or root.stat().st_uid!=os.getuid():raise RuntimeError("MODEL_RETENTION_PROTECTION")
+ if not git_dir.is_absolute() or not root.is_dir() or root.is_symlink() or root.stat().st_uid!=os.getuid():raise RuntimeError("PRICE_HISTORY_STATE")
  return root
 
 def protected_snapshots():
@@ -95,44 +95,44 @@ def protected_snapshots():
   data=json.loads(receipt.read_text())
   sid=(data.get("modelIndex") or {}).get("snapshotId","")
   if data.get("status")!="PRIVATE_HISTORY_CAPTURED" or data.get("missingProducts")!=0 or not re.fullmatch(r"[a-f0-9]{64}",sid):
-   raise RuntimeError("MODEL_RETENTION_PROTECTION")
+   raise RuntimeError("PRICE_HISTORY_STATE")
   ids.add(sid)
  preview=root/"preview-5017.json"
  if preview.exists():
   st=preview.lstat()
-  if st.st_uid!=os.getuid() or not stat.S_ISREG(st.st_mode):raise RuntimeError("MODEL_RETENTION_PROTECTION")
+  if st.st_uid!=os.getuid() or not stat.S_ISREG(st.st_mode):raise RuntimeError("PRICE_HISTORY_STATE")
   data=json.loads(preview.read_text());pid=data.get("pid")
-  if type(pid) is not int or pid<=1:raise RuntimeError("MODEL_RETENTION_PROTECTION")
+  if type(pid) is not int or pid<=1:raise RuntimeError("PRICE_HISTORY_STATE")
   proc=pathlib.Path("/proc")/str(pid)
   try:
    stamp=(proc/"stat").read_text().rsplit(") ",1)[1].split()[19]
    if stamp==data.get("start"):
     values=[item.split(b"=",1)[1] for item in (proc/"environ").read_bytes().split(b"\x00") if item.startswith(b"UPPULSE_MODEL_INDEX_SNAPSHOT_ID=")]
-    if len(values)!=1 or not re.fullmatch(rb"[a-f0-9]{64}",values[0]):raise RuntimeError("MODEL_RETENTION_PROTECTION")
+    if len(values)!=1 or not re.fullmatch(rb"[a-f0-9]{64}",values[0]):raise RuntimeError("PRICE_HISTORY_STATE")
     ids.add(values[0].decode("ascii"))
   except FileNotFoundError:pass # stopped preview: the receipt still pins restart
  return sorted(ids)
 
 def maintain_index(sql):
  global phase
- phase="MODEL_RETENTION"
+ # Keep diagnostics compatible with the already-installed restricted bridge.
+ phase="INSTALL_SCHEMA"
  before=free_bytes()
  if before<256*1024**2:raise RuntimeError("PRICE_HISTORY_DISK_RESERVE")
  ids=protected_snapshots()
  literal="ARRAY["+",".join("'"+x+"'" for x in ids)+"]::text[]"
- result=json.loads(sql("SET lock_timeout='5s'; SET statement_timeout='180s'; SELECT uppulse_model_index.prune_snapshots("+literal+");",timeout=200))
- if result["removedSnapshots"]:
-  # Reuse dead pages immediately; only this disposable relation is vacuumed.
-  sql("SET lock_timeout='5s'; SET statement_timeout='120s';\nVACUUM (ANALYZE) uppulse_model_index.offers;",timeout=150)
- # VACUUM FULL rewrites only the disposable offers table (including its
- # indexes). It requires an exclusive lock and extra space for WAL + rewrite.
- # Only attempt when the conservative retained-row estimate fits.
- if result["removedSnapshots"] or free_bytes()<RESERVE:
-  estimate=int(sql("SELECT coalesce(sum(pg_column_size(o)::bigint+1024),0) FROM uppulse_model_index.offers o;",timeout=90))
-  size=int(sql("SELECT pg_total_relation_size('uppulse_model_index.offers');"))
-  if size>estimate and free_bytes()>3*estimate+256*1024**2:
-   phase="MODEL_COMPACTION"
-   sql("SET lock_timeout='3s'; SET statement_timeout='180s'; SET maintenance_work_mem='64MB'; SET max_parallel_maintenance_workers=0;\nVACUUM FULL uppulse_model_index.offers;",timeout=200)
+ stats=json.loads(sql("""WITH active AS (SELECT snapshot_id FROM uppulse_model_index.active WHERE slot=1),
+ rollback AS (SELECT id FROM uppulse_model_index.snapshots WHERE id<>(SELECT snapshot_id FROM active) ORDER BY observed_at DESC,id DESC LIMIT 1)
+ SELECT json_build_object('partitioned',(SELECT relkind='p' FROM pg_class WHERE oid='uppulse_model_index.offers'::regclass),
+ 'total',coalesce(sum(offer_count),0),'kept',coalesce(sum(offer_count) FILTER (WHERE id=(SELECT snapshot_id FROM active) OR id=(SELECT id FROM rollback) OR id=ANY("""+literal+""")),0),
+ 'size',pg_total_relation_size('uppulse_model_index.offers')) FROM uppulse_model_index.snapshots;"""))
+ if not stats["partitioned"] and 0<stats["kept"]<stats["total"]:
+  estimate=(stats["size"]*stats["kept"]+stats["total"]-1)//stats["total"]
+  # Reserve for one retained copy plus WAL, while leaving emergency headroom.
+  if before<2*estimate+128*1024**2:
+   phase="CHECK_DISK"
+   raise RuntimeError("PRICE_HISTORY_DISK_RESERVE")
+ result=json.loads(sql("SET lock_timeout='5s'; SET statement_timeout='480s'; SET maintenance_work_mem='64MB'; SET max_parallel_maintenance_workers=0; SELECT uppulse_model_index.compact_snapshots("+literal+");",timeout=500))
  result.update({"freeBeforeBytes":before,"freeAfterBytes":free_bytes()})
  return result
 

@@ -38,24 +38,22 @@ class DiagnosticTests(unittest.TestCase):
   with patch.dict(self.provision["protected_snapshots"].__globals__,{"bridge_state_dir":lambda:root}):
    self.assertEqual(self.provision["protected_snapshots"](),["a"*64])
    data["modelIndex"]["snapshotId"]="not-a-hash";receipt.write_text(json.dumps(data))
-   with self.assertRaisesRegex(RuntimeError,"MODEL_RETENTION_PROTECTION"):self.provision["protected_snapshots"]()
+   with self.assertRaisesRegex(RuntimeError,"PRICE_HISTORY_STATE"):self.provision["protected_snapshots"]()
  def test_retention_uses_only_guarded_model_relation(self):
   maintain=self.provision["maintain_index"]
   calls=[]
   def sql(query,timeout=60):
    calls.append(query)
-   if "prune_snapshots" in query:return '{"removedSnapshots":2,"removedOffers":100}'
-   if "sum(pg_column_size" in query:return "100000000"
-   if "pg_total_relation_size" in query:return "2000000000"
-   return ""
+   if "compact_snapshots" in query:return '{"removedSnapshots":2,"removedOffers":100}'
+   return '{"partitioned":false,"total":100,"kept":25,"size":2000000000}'
   with patch.dict(maintain.__globals__,{"free_bytes":lambda:2*1024**3,"protected_snapshots":lambda:["a"*64]}):
    self.assertEqual(maintain(sql)["removedSnapshots"],2)
-  self.assertTrue(any("VACUUM FULL uppulse_model_index.offers" in q for q in calls))
+  self.assertTrue(any("compact_snapshots" in q for q in calls))
   self.assertTrue(all("uppulse_price_history" not in q for q in calls))
   calls.clear()
   with patch.dict(maintain.__globals__,{"free_bytes":lambda:280*1024**2,"protected_snapshots":lambda:["a"*64]}):
-   maintain(sql)
-  self.assertFalse(any("VACUUM FULL" in q for q in calls))
+   with self.assertRaisesRegex(RuntimeError,"PRICE_HISTORY_DISK_RESERVE"):maintain(sql)
+  self.assertFalse(any("compact_snapshots" in q for q in calls))
  def test_multistore_node_arguments(self):
   query="-- a comment\nSELECT 1"
   snapshot="a"*64
