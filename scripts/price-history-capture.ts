@@ -40,6 +40,21 @@ async function main(){
   phase="BUILD_INDEX";
   let candidateValidation:{reviewed:number;corroborated:number;unconfirmed:number;mergedCards:number}|null=null;
   const index=buildModelIndex(sources.flatMap(s=>s.offers),memberships,result=>{candidateValidation=result});
+  // Real regression from the 5017 screenshot: known reviewed Vento 3
+  // titles with embedded sample size/color must not fragment a demographic
+  // group within the same supplier. Never assume gender across groups.
+  const byOffer=new Map(index.map(r=>[JSON.stringify([r.provider,r.merchantKey,r.offerId]),r]));
+  const regression=new Map<string,Set<string>>();
+  for(const o of sources.flatMap(s=>s.offers)){
+   if(!o.available||!o.offerId||findSelectedBrandFromField(o.brand)?.canonical!=="Olympikus")continue;
+   const title=o.name.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ");
+   if(!/^(?:tenis )?olympikus corre vento 3 (?:41 laranja|43 preto|40 azul)$/.test(title))continue;
+   const row=byOffer.get(JSON.stringify([o.provider,o.merchantKey,o.offerId]));
+   if(!row||!/^Olympikus Corre Vento 3(?: |$)/.test(row.name))throw Error("MODEL_INDEX_COUNT");
+   const key=JSON.stringify([o.provider,o.merchantKey,o.gender,o.ageGroup]),ids=regression.get(key)??new Set<string>();
+   ids.add(row.modelId);regression.set(key,ids);
+  }
+  if([...regression.values()].some(ids=>ids.size!==1))throw Error("MODEL_INDEX_COUNT");
   const indexed=new Set(index.map(r=>JSON.stringify([r.provider,r.merchantKey,r.sourceProductId])));
   const query="SELECT cp.code provider,m.external_merchant_id merchant_key,c.product_id FROM catalog_search_products c JOIN commerce_providers cp ON cp.id=c.provider_id JOIN commerce_merchants m ON m.id=c.merchant_id AND m.provider_id=c.provider_id WHERE c.catalog_state='CATALOG_ELIGIBLE' AND c.available=true AND c.universe='SNEAKER_CONFIRMED' AND c.style NOT IN ('LIFESTYLE','SPORTSWEAR') AND c.demographic_taxonomy_version=$1 AND lower(btrim(c.brand_raw))=ANY($2::text[])";
   phase="VERIFY_COVERAGE";
