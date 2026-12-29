@@ -196,32 +196,40 @@ const titleWords=(s:string)=>fold(s).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
 const presentation=new Set("tenis sneakers sneaker calcado calcados chuteira chuteiras de do da para masculino masculina feminino feminina unissex unisex adulto infantil juvenil kids bebe menino menina meninos meninas cor tamanho tam numero br".split(" "));
 const simpleColors=new Set("branco branca preto preta azul cinza verde vermelho vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor bordo vinho rose turquesa grey gray black blue red pink green yellow orange brown escuro escura claro clara".split(" "));
 const reviewedBuckets=new Set([...reviewKeys].map(k=>{const [brand,,gender,age]=JSON.parse(k);return JSON.stringify([brand,gender,age])}));
-function catalogTitleKey(i:Input){
+function catalogTitleKey(i:Input,universal=false){
  const o=i.offer;
  const explicitSurface=/\b(?:futsal|salao|society|campo)\b/.test(fold(o.name));
- if(!titleDemographicsAgree(o)||!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||(!reviewedBuckets.has(JSON.stringify([i.brand,o.gender,o.ageGroup]))&&!explicitSurface))return null;
+ if(!titleDemographicsAgree(o)||!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||(!universal&&!reviewedBuckets.has(JSON.stringify([i.brand,o.gender,o.ageGroup]))&&!explicitSurface))return null;
  const p=discoverV3(o);
  if(p.proposalKind!=="TITLE_HYPOTHESIS"||p.decision!=="ELIGIBLE"||p.brand!==i.brand||!p.proposal)return null;
  const key=JSON.stringify([i.brand,p.proposal,o.gender,o.ageGroup]);
  const reviewed=reviewKeys.has(key);
  const [model,surface]=p.proposal.split(" · ");
- if(!reviewed){
+ if(!reviewed&&(!universal||surface)){
   // New football models must explicitly name the same surface in the raw
   // supplier title. Do not equate inferred TF/TT/FG/AG/IC with one another.
   const raw=fold(o.name);
   const stated=surface==="Futebol Society"?/\bsociety\b/:surface==="Futebol de Salão (Futsal)"?/\b(?:futsal|salao)\b/:surface==="Futebol de Campo"?/\bcampo\b/:null;
   if(!stated?.test(raw))return null;
  }
- const modelWords=titleWords(model),brandWords=titleWords(i.brand),brandAlias=titleWords(o.brand??i.brand);
+ const tokenize=(value:string)=>universal?titleWords(fold(value).replace(/\bn[º°]\s*/g,"numero ")).flatMap(w=>{
+  if(i.brand==="Asics"&&w.startsWith("gel-"))return w.split("-");
+  if(i.brand==="Adidas"&&/^(?:sl|rc)\d+$/.test(w))return w.replace(/^(sl|rc)(\d+)$/,"$1 $2").split(" ");
+  if(/^\d{3,4}v\d+$/.test(w))return w.replace(/^(\d{3,4})(v\d+)$/,"$1 $2").split(" ");
+  return [w];
+ }):titleWords(value);
+ const modelWords=tokenize(model),brandWords=tokenize(i.brand),brandAlias=tokenize(o.brand??i.brand);
  if(!brandWords.every((w,j)=>w===modelWords[j]))return null;
- const expected=modelWords.slice(brandWords.length),words=titleWords(o.name);
+ const expected=modelWords.slice(brandWords.length),words=tokenize(o.name);
  if(!expected.length||!words.length)return null;
  // Outside the reviewed set require a distinctive generation/model code,
  // not a generic football family or an unlabeled single word.
  if(!reviewed&&(expected.length<2||!expected.some(w=>/\d/.test(w)||/^(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xxi)$/.test(w))))return null;
+ if(universal&&expected.some(w=>/^(?:modelo|original|confortavel|esportivo|esportiva|kit|lote|generico|premium)$/.test(w)))return null;
  // All technical words must survive, in order. Ignore only known metadata,
  // confirmed simple colors, and sizes explicitly labeled and corroborated.
  const sourceColors=new Set(titleWords([o.color??"",...(o.colors??[]),...(o.titleColors??[]),...(o.colorFamilyIds??[])].join(" ")).filter(w=>simpleColors.has(w)));
+ const suffixColors=universal?[...(o.titleColors??[]),...(o.colors??[])].map(tokenize).filter(p=>p.length&&!p.some(w=>/^(?:carbon|carbono|wide|tr|gtx|clay|shield|pro|elite|max|turbo|easyon|low|mid|high)$/.test(w))):[];
  const allowedSport=new Set<string>();
  if(surface){
   if(p.sports.filter(x=>x.startsWith("Futebol")).length!==1||!p.sports.some(x=>x===surface))return null;
@@ -231,6 +239,11 @@ function catalogTitleKey(i:Input){
   if(surface==="Futebol de Campo")allowedSport.add("campo");
  }else if(p.sports.includes("Corrida e Caminhada"))for(const w of ["corrida","caminhada","running","walking"])allowedSport.add(w);
  else if(p.sports.includes("Academia e Fitness"))for(const w of ["treino","training","academia","fitness"])allowedSport.add(w);
+ if(universal&&!surface){
+  if(!p.sports.length||p.sports.some(s=>s.startsWith("Futebol")))return null;
+  if(p.sports.includes("Corrida e Caminhada"))for(const w of ["corrida","caminhada","running","walking"])allowedSport.add(w);
+  if(p.sports.includes("Academia e Fitness"))for(const w of ["treino","training","academia","fitness"])allowedSport.add(w);
+ }
  let at=0,brandSeen=false;
  for(let n=0;n<words.length;n++){
   const w=words[n];
@@ -245,12 +258,18 @@ function catalogTitleKey(i:Input){
   if(w==="adulto"&&o.ageGroup!=="ADULTO")return null;
   if(presentation.has(w)||allowedSport.has(w))continue;
   if(w.split("-").every(x=>sourceColors.has(x)))continue;
+  if(universal&&at===expected.length){
+   const color=suffixColors.find(p=>p.every((x,j)=>words[n+j]===x));
+   if(color){n+=color.length-1;continue}
+   if(w==="incolor")continue;
+   if(/^(?:1[6-9]|[2-4]\d|5[0-5])(?:[.-]5)?$/.test(w)&&(["tam","tamanho","numero"].includes(words[n-1]??"")||words[n+1]==="br"))continue;
+  }
   if(at===expected.length&&/^\d{2}$/.test(w)&&[...(o.titleSizes??[]),...(o.size===null?[]:[String(o.size)])].includes(w)&&(["tam","tamanho","numero"].includes(words[n-1]??"")||expected.some(x=>/\d/.test(x))))continue;
   // Do not erase TR, GTX, TF/TT, FG/AG, IC/IN, versions, edition names,
   // arbitrary adjectives, or unconfirmed numeric suffixes.
   return null;
  }
- return at===expected.length&&brandSeen?key:null;
+ return at===expected.length&&brandSeen?(universal?JSON.stringify([i.brand,p.proposal,o.gender,o.ageGroup,surface?[surface]:[...p.sports].sort()]):key):null;
 }
 export function assignReviewedCatalogTitles(inputs:Input[]){
  const groups=new Map<string,Input[]>(),byCard=new Map<string,Input[]>(),gtins=new Map<string,Input[]>(),keys=new Map<Input,string>();
@@ -317,4 +336,63 @@ export function assignRepeatedSupplierTitles(inputs:Input[]){
   const identity:ModelIdentity={key:JSON.stringify(["source-exact-title",key]),name:g.name,evidence:"SOURCE_MODEL"};
   for(const r of g.rows)r.identity=identity;
  }
+}
+
+/** Reconcile surviving whole cards using ordered title tokens, confirmed
+ * demographics and sport/surface. Existing reviewed/master identities are
+ * never replaced by weaker evidence. Shared GTIN conflicts veto a card.
+ * This is presentation grouping only: no SKU/offer fields or Master writes. */
+export function assignUniversalCatalogTitles(inputs:Input[]){
+ const cards=new Map<string,Input[]>(),gtins=new Map<string,Input[]>(),keys=new Map<Input,string>(),cache=new Map<string,string|null>();
+ const allowed=new Set<ModelIdentity["evidence"]>(["SOURCE_ONLY","SOURCE_MODEL","EXACT_COMPILER_MODEL","CATALOG_REVIEWED_TITLE","CORROBORATED_MODEL"]);
+ for(const i of inputs){
+  const o=i.offer;const r=cards.get(i.identity.key)??[];r.push(i);cards.set(i.identity.key,r);
+  if(validCanonicalGtin(o.gtin)){const g=gtins.get(o.gtin)??[];g.push(i);gtins.set(o.gtin,g)}
+  if(o.verifiedMaster||!allowed.has(i.identity.evidence))continue;
+  const ck=JSON.stringify([o.name,o.brand,i.brand,o.merchant,o.gender,o.ageGroup,o.style,o.universe,o.activities,o.colors,o.color,o.colorFamilyIds,o.size,o.sizes,o.titleSizes,o.titleColors]);
+  let k=cache.get(ck);if(k===undefined){k=catalogTitleKey(i,true);cache.set(ck,k)}
+  if(k)keys.set(i,k);
+ }
+ const reject=new Set<string>();
+ for(const rows of gtins.values()){
+  if(rows.length<2)continue;
+  const k=keys.get(rows[0]),sizes=new Set(rows.flatMap(r=>r.offer.size===null?[]:[r.offer.size]));
+  const colors=rows.map(r=>r.offer.colorFamilyIds??[]).filter(a=>a.length);
+  if(!k||rows.some(r=>keys.get(r)!==k)||sizes.size>1||colors.some(a=>colors.some(b=>!a.some(x=>b.includes(x)))))
+   for(const r of rows)reject.add(r.identity.key);
+ }
+ const groups=new Map<string,Input[][]>();
+ for(const [card,rows] of cards){
+  const k=keys.get(rows[0]);
+  if(!k||reject.has(card)||rows.some(r=>keys.get(r)!==k))continue;
+  const g=groups.get(k)??[];g.push(rows);groups.set(k,g);
+ }
+ const confirmedKeys=new Set<string>();let mergedCards=0;
+ const merge=(key:string,units:Input[][],cross:boolean)=>{
+  if(units.length<2)return;
+  const rows=units.flat();
+  if(new Set(rows.map(r=>product(r.offer))).size<2)return;
+  const anchors=units.map(u=>u[0].identity).filter(i=>!["SOURCE_ONLY","SOURCE_MODEL"].includes(i.evidence));
+  const [brand,name,gender,age]=JSON.parse(key) as string[];
+  const reviewedKey=JSON.stringify([brand,name,gender,age]);
+  const identity:ModelIdentity=anchors.length===1?anchors[0]:{
+   key:JSON.stringify([cross?"universal-catalog-title":"universal-source-title",key,...(cross?[]:[source(rows[0].offer)])]),
+   name,evidence:cross?"EXACT_COMPILER_MODEL":"SOURCE_MODEL"
+  };
+  for(const r of rows)r.identity=identity;
+  if(cross&&reviewKeys.has(reviewedKey)){confirmedKeys.add(reviewedKey);mergedCards+=units.length-1}
+ };
+ for(const [key,units] of groups){
+  const rows=units.flat();
+  const stores=new Set(rows.map(r=>r.offer.merchant)),origins=new Set(rows.map(r=>source(r.offer)));
+  if(stores.size>=2&&origins.size>=2){merge(key,units,true);continue}
+  const local=new Map<string,Input[][]>();
+  for(const unit of units){
+   const id=source(unit[0].offer);
+   if(unit.some(r=>source(r.offer)!==id))continue;
+   const list=local.get(id)??[];list.push(unit);local.set(id,list);
+  }
+  for(const group of local.values())merge(key,group,false);
+ }
+ return {confirmedKeys,mergedCards};
 }
