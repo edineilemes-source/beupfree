@@ -210,3 +210,31 @@ test("all-store exact compiler title uses sibling sizes but keeps the actual off
   const other=buildModelIndex([a,b,v],new Map());assert.notEqual(other[0].modelId,other[2].modelId);
  }
 });
+
+test("residual reviewed football cards join the established model even when title color is not a variant attribute",()=>{
+ const make=(base:ModelOffer,id:string,attrs:Partial<ModelOffer>={}):ModelOffer=>({...base,brand:"Penalty",name:"Chuteira Penalty Matis XXI Futsal Infantil Preto",gender:"UNISSEX",ageGroup:"INFANTIL",activities:["FUTSAL"],sku:null,gtin:null,productId:id,productKey:id,offerId:id,offerKey:id,variantKey:id,size:32,sizes:["32"],color:"Preto",colors:["Preto"],colorFamilyIds:["preto"],affiliateUrl:"https://example.com/"+id,...attrs});
+ const a=make(n,"net"),b=make(d,"daf",{name:"Chuteira Penalty Matis XXI Futsal Infantil Rosa",color:"Rosa",colors:["Rosa"],colorFamilyIds:["rosa"]});
+ const c=make(d,"residual",{name:"Chuteira Penalty Matis XXI Futsal Infantil Preto e Branco",color:null,colors:[],colorFamilyIds:[],size:31,sizes:["31"],priceCents:19990});
+ const anchored=buildModelIndex([a,b],new Map());
+ const r=buildModelIndex([a,b,c],new Map());
+ assert.equal(new Set(r.map(x=>x.modelId)).size,1);
+ assert.equal(r[0].modelId,anchored[0].modelId);
+ assert.equal(r[2].payload.color,null);assert.equal(r[2].size,31);assert.equal(r[2].priceCents,19990);assert.equal(r[2].payload.affiliate_url,c.affiliateUrl);
+ for(const bad of [make(d,"surface",{name:"Chuteira Penalty Matis XXI Society Infantil Preto",activities:["FUTEBOL_SOCIETY"]}),make(d,"gender",{name:"Chuteira Penalty Matis XXI Futsal Infantil Masculino Preto",gender:"MASCULINO"}),make(d,"version",{name:"Chuteira Penalty Matis XXI Futsal Infantil Pro Preto"}),make(d,"age",{name:"Chuteira Penalty Matis XXI Futsal Adulto Preto",ageGroup:"ADULTO"})]){
+  const separate=buildModelIndex([a,b,c,bad],new Map());assert.notEqual(separate[0].modelId,separate[3].modelId);
+ }
+});
+test("universal residual pass consolidates another brand within a single store with confirmed model and surface",()=>{
+ const make=(id:string,attrs:Partial<ModelOffer>={}):ModelOffer=>({...d,brand:"Umbro",name:"Chuteira Umbro Speed 9 Society Adulto Preto",gender:"MASCULINO",ageGroup:"ADULTO",activities:["FUTEBOL_SOCIETY"],gtin:null,productKey:id,productId:id,offerId:id,offerKey:id,variantKey:id,color:"Preto",colors:["Preto"],colorFamilyIds:["preto"],...attrs});
+ const a=make("a"),b=make("b",{name:"Chuteira Umbro Speed 9 Society Masculino Azul",color:"Azul",colors:["Azul"],colorFamilyIds:["azul"],size:39,sizes:["39"]});
+ const c=make("c",{name:"Chuteira Umbro Speed 9 Futsal Masculino Azul",activities:["FUTSAL"],color:"Azul",colors:["Azul"],colorFamilyIds:["azul"]});
+ const r=buildModelIndex([a,b,c],new Map());
+ assert.equal(r[0].modelId,r[1].modelId);assert.notEqual(r[0].modelId,r[2].modelId);
+});
+test("residual grouping does not attach a conflicting GTIN or erase an unresolved technical qualifier",()=>{
+ const make=(base:ModelOffer,id:string,attrs:Partial<ModelOffer>={}):ModelOffer=>({...base,brand:"Penalty",name:"Chuteira Penalty Matis XXI Futsal Infantil Preto",gender:"UNISSEX",ageGroup:"INFANTIL",activities:["FUTSAL"],gtin:null,productKey:id,productId:id,offerId:id,offerKey:id,variantKey:id,color:"Preto",colors:["Preto"],colorFamilyIds:["preto"],...attrs});
+ const a=make(n,"a",{gtin:"07891234567895",size:32,sizes:["32"]}),b=make(d,"b",{gtin:a.gtin,size:33,sizes:["33"],name:"Chuteira Penalty Matis XXI Futsal Infantil Laranja",color:"Laranja",colors:["Laranja"],colorFamilyIds:["laranja"]});
+ const r=buildModelIndex([a,b],new Map());assert.notEqual(r[0].modelId,r[1].modelId);
+ const c=make(d,"c",{name:"Chuteira Penalty Matis XXI Futsal Infantil Carbon Preto",color:"Carbon",colors:["Carbon"],colorFamilyIds:["preto"]});
+ const separate=buildModelIndex([a,c],new Map());assert.notEqual(separate[0].modelId,separate[1].modelId);
+});
