@@ -166,3 +166,47 @@ test("Netshoes Revolution 8 Utility repeated supplier title forms one card, with
  const conflict=make("conflict",47499,{name:"Tênis Nike Revolution 8 Utility Masculino - Feminino"});
  assert.notEqual(buildModelIndex([sample[0],conflict],new Map())[0].modelId,buildModelIndex([sample[0],conflict],new Map())[1].modelId);
 });
+
+test("Corre Vento screenshot: product title size does not split actual variants, price, color and link stay exact",()=>{
+ const make=(id:string,product:string,title:string,size:number,color:string,attrs:Partial<ModelOffer>={}):ModelOffer=>({...d,brand:"Olympikus",name:title,productId:product,productKey:product,offerId:id,offerKey:id,variantKey:id,gender:"MASCULINO",ageGroup:"ADULTO",color,colors:[color],colorFamilyIds:[color.toLowerCase()],size,sizes:[String(size)],priceCents:39999,previousCents:null,advertisedDiscount:null,affiliateUrl:"https://example.com/"+id,...attrs});
+ const variants=[
+  make("o34","orange","Tênis Olympikus Corre Vento 3 41 Laranja",34,"Laranja"),
+  make("o39","orange","Tênis Olympikus Corre Vento 3 41 Laranja",39,"Laranja",{priceCents:38999}),
+  make("p36","black","Tênis Olympikus Corre Vento 3 43 Preto",36,"Preto"),
+  make("p43","black","Tênis Olympikus Corre Vento 3 43 Preto",43,"Preto"),
+  make("b40","blue","Tênis Olympikus Corre Vento 3 40 Azul",40,"Azul"),
+  make("net42","net","Tênis Olympikus Corre Vento 3 Masculino Azul",42,"Azul",{provider:"rakuten",merchantKey:"43984",merchant:"Netshoes",priceCents:37999})
+ ];
+ const separate=[
+  make("female","female","Tênis Olympikus Corre Vento 3 Feminino Azul",40,"Azul",{gender:"FEMININO"}),
+  make("g3","g3","Tênis Olympikus Corre Grafeno 3 Masculino Azul",40,"Azul"),
+  make("c3","c3","Tênis Olympikus Corre 3 Masculino Azul",40,"Azul"),
+  make("v2","v2","Tênis Olympikus Corre Vento 2 Masculino Azul",40,"Azul"),
+  make("wide","wide","Tênis Olympikus Corre Vento 3 Wide Masculino Azul",40,"Azul"),
+  make("unknown","unknown","Tênis Olympikus Corre Vento 3 41 Azul",41,"Azul",{gender:null}),
+ ];
+ const original=JSON.stringify(variants);
+ const rows=buildModelIndex([...variants,...separate],new Map());
+ assert.equal(new Set(rows.slice(0,variants.length).map(r=>r.modelId)).size,1);
+ assert.equal(rows[0].name,"Olympikus Corre Vento 3 Masculino");
+ assert.equal(new Set(rows.map(r=>r.modelId)).size,1+separate.length);
+ assert.equal(rows.at(-1)?.name,"Olympikus Corre Vento 3");
+ assert.deepEqual(rows.slice(0,variants.length).map(r=>[r.offerId,r.size,r.payload.color,r.priceCents,r.payload.affiliate_url]),variants.map(o=>[o.offerId,o.size,o.color,o.priceCents,o.affiliateUrl]));
+ assert.equal(JSON.stringify(variants),original);
+ const unknowns=buildModelIndex([make("u1","u1","Tênis Olympikus Corre Vento 3 41 Laranja",34,"Laranja",{gender:null}),make("u2","u2","Tênis Olympikus Corre Vento 3 43 Preto",36,"Preto",{gender:null}),make("u3","u3","Tênis Olympikus Corre Vento 3 40 Azul",40,"Azul",{gender:null,provider:"rakuten",merchant:"Netshoes",merchantKey:"43984"})],new Map());
+ assert.equal(unknowns[0].modelId,unknowns[1].modelId);assert.notEqual(unknowns[0].modelId,unknowns[2].modelId);
+ assert.equal(unknowns[0].gender,null);assert.doesNotMatch(unknowns[0].name,/Unissex/);
+});
+test("all-store exact compiler title uses sibling sizes but keeps the actual offer scope",()=>{
+ const make=(o:ModelOffer,id:string,product:string,title:string,size:number,color:string):ModelOffer=>({...o,brand:"Mizuno",name:title,productId:product,productKey:product,offerId:id,offerKey:id,variantKey:id,size,sizes:[String(size)],color,colors:[color],colorFamilyIds:[color.toLowerCase()],affiliateUrl:"https://example.com/"+id});
+ const a=make(d,"a","p","Tênis Mizuno Wave Titan 3 41 Preto",36,"Preto");
+ const b=make(d,"b","p",a.name,41,"Preto");
+ const c=make(n,"c","q","Tênis Mizuno Wave Titan 3 Feminino Rosa",39,"Rosa");
+ const rows=buildModelIndex([a,b,c],new Map());
+ assert.equal(new Set(rows.map(r=>r.modelId)).size,1);
+ assert.deepEqual(rows.map(r=>r.size),[36,41,39]);
+ assert.equal(rows[0].name,"Mizuno Wave Titan 3 Feminino");
+ for(const v of [{...c,name:"Tênis Mizuno Wave Titan 4 Feminino Rosa"},{...c,name:"Tênis Mizuno Wave Titan 3 GTX Feminino Rosa"},{...c,name:"Tênis Mizuno Wave Titan 3 Masculino Rosa"}]){
+  const other=buildModelIndex([a,b,v],new Map());assert.notEqual(other[0].modelId,other[2].modelId);
+ }
+});
