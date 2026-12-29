@@ -238,3 +238,30 @@ test("residual grouping does not attach a conflicting GTIN or erase an unresolve
  const c=make(d,"c",{name:"Chuteira Penalty Matis XXI Futsal Infantil Carbon Preto",color:"Carbon",colors:["Carbon"],colorFamilyIds:["preto"]});
  const separate=buildModelIndex([a,c],new Map());assert.notEqual(separate[0].modelId,separate[1].modelId);
 });
+
+test("V3.9 residual exact model accepts structured brand, labelled size and plain suffix colors without copying variants",()=>{
+ const make=(base:ModelOffer,id:string,title:string,attrs:Partial<ModelOffer>={}):ModelOffer=>({...base,brand:"Mizuno",name:title,gender:"MASCULINO",ageGroup:"ADULTO",activities:["FUTEBOL_SOCIETY"],sku:null,gtin:null,productId:id,productKey:id,offerId:id,offerKey:id,variantKey:id,size:40,sizes:["40"],color:null,colors:[],colorFamilyIds:[],priceCents:25990,previousCents:null,advertisedDiscount:null,affiliateUrl:"https://example.com/"+id,...attrs});
+ const a=make(d,"a","Chuteira Mizuno Morelia 4 Society Masculino Preto");
+ const b=make(n,"b","Chuteira Morelia 4 Society Masculino Nº 42 Azul",{size:39,sizes:["39"],priceCents:26990});
+ const c=make(d,"c","Chuteira Mizuno Morelia 4 Society Tam. 41,5 Violeta",{size:38,sizes:["38"]});
+ const r=buildModelIndex([a,b,c],new Map());
+ assert.equal(new Set(r.map(x=>x.modelId)).size,1);
+ assert.deepEqual(r.map(x=>[x.size,x.payload.color,x.priceCents,x.payload.affiliate_url]),[a,b,c].map(x=>[x.size,x.color,x.priceCents,x.affiliateUrl]));
+ for(const bad of [
+  make(n,"wrong-brand","Chuteira Nike Morelia 4 Society Masculino Azul"),
+  make(n,"generation","Chuteira Morelia 5 Society Masculino Azul"),
+  make(n,"surface","Chuteira Morelia 4 Futsal Masculino Azul",{activities:["FUTSAL"]}),
+  make(n,"version","Chuteira Morelia 4 Pro Society Masculino Azul"),
+  make(n,"gender","Chuteira Morelia 4 Society Feminino Azul",{gender:"FEMININO"}),
+  make(n,"unlabelled","Chuteira Morelia 4 Society Masculino 42 Azul"),
+ ]){const rows=buildModelIndex([a,b,c,bad],new Map());assert.notEqual(rows[0].modelId,rows[3].modelId);}
+});
+test("V3.9 unknown-demographic residual exact model consolidates only within its supplier",()=>{
+ const make=(base:ModelOffer,id:string,title:string,attrs:Partial<ModelOffer>={}):ModelOffer=>({...base,brand:"Mizuno",name:title,gender:null,ageGroup:null,activities:["FUTEBOL_SOCIETY"],sku:null,gtin:null,productId:id,productKey:id,offerId:id,offerKey:id,variantKey:id,size:40,sizes:["40"],color:null,colors:[],colorFamilyIds:[],priceCents:25990,previousCents:null,advertisedDiscount:null,...attrs});
+ const a=make(d,"a","Chuteira Mizuno Morelia 4 Society Preto"),b=make(d,"b","Chuteira Mizuno Morelia 4 Society Azul");
+ const c=make(n,"c","Chuteira Mizuno Morelia 4 Society Azul"),known=make(d,"known","Chuteira Mizuno Morelia 4 Society Masculino Azul",{gender:"MASCULINO",ageGroup:"ADULTO"});
+ const r=buildModelIndex([a,b,c,known],new Map());
+ assert.equal(r[0].modelId,r[1].modelId);
+ assert.notEqual(r[0].modelId,r[2].modelId);assert.notEqual(r[0].modelId,r[3].modelId);
+ assert.equal(r[0].gender,null);assert.equal(r[0].ageGroup,null);
+});
