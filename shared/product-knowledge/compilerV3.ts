@@ -70,7 +70,7 @@ function extractModelV3(input:V3Input,brand:string):string|null{
  const confirmedColors=(input.titleColors??input.colors??[]).map(fold).filter(Boolean);
  const colorAfter=Boolean(suffix&&confirmedColors.some(color=>fold(suffix[1])===color));
  if(words.length>1&&/^(?:1[6-9]|[2-4]\d|5[0-5])(?:[.,]5)?$/.test(last)&&!isKnown()&&
-   ((complete||knownPrefix)&&sizes.has(String(Number(last.replace(",",".")))||last)||knownPrefix&&complete&&colorAfter))words.pop();
+   ((complete||knownPrefix)&&sizes.has(String(Number(last.replace(",","."))))||knownPrefix&&complete&&(colorAfter||brand==="Olympikus"&&/^Olympikus(?: BR)?$/i.test(input.merchant))))words.pop();
  stripTrailingColor();
  // Do not silently delete alphanumeric model tokens: 1080V13 is not a SKU.
  words=words.map(w=>w.replace(/^(\d{3,4})v(\d+)$/,"$1 v$2")).flatMap(w=>w.split(" "));
