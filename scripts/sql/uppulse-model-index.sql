@@ -34,7 +34,7 @@ CREATE OR REPLACE FUNCTION uppulse_model_index.prune_snapshots(protected_ids tex
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $retention$
 DECLARE active_id text; rollback_id text; obsolete_ids text[]; removed_offers bigint; removed_snapshots bigint;
 BEGIN
- IF protected_ids IS NULL OR EXISTS(SELECT 1 FROM unnest(protected_ids) p WHERE p IS NULL OR p !~ '^[a-f0-9]{64}) THEN
+ IF protected_ids IS NULL OR EXISTS(SELECT 1 FROM unnest(protected_ids) p WHERE p IS NULL OR p !~ '^[a-f0-9]{64}$') THEN
   RAISE EXCEPTION 'MODEL_RETENTION_INVALID_PROTECTION';
  END IF;
  LOCK TABLE uppulse_model_index.snapshots, uppulse_model_index.offers, uppulse_model_index.active IN SHARE ROW EXCLUSIVE MODE;
