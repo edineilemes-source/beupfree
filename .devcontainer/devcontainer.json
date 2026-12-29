@@ -1,0 +1,13 @@
+{
+  "name": "UpPulse Codespaces",
+  "postStartCommand": "bash scripts/uppulse_bridge_post_start.sh",
+  "forwardPorts": [
+    5017
+  ],
+  "portsAttributes": {
+    "5017": {
+      "label": "UpPulse — homologação",
+      "onAutoForward": "notify"
+    }
+  }
+}
