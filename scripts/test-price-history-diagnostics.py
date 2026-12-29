@@ -35,7 +35,7 @@ class DiagnosticTests(unittest.TestCase):
   receipt=root/"model-index-receipt.json"
   data={"status":"PRIVATE_HISTORY_CAPTURED","missingProducts":0,"modelIndex":{"snapshotId":"a"*64}}
   receipt.write_text(json.dumps(data));receipt.chmod(0o600)
-  with patch("pathlib.Path.home",return_value=pathlib.Path(self.tmp.name)):
+  with patch.dict(self.provision["protected_snapshots"].__globals__,{"bridge_state_dir":lambda:root}):
    self.assertEqual(self.provision["protected_snapshots"](),["a"*64])
    data["modelIndex"]["snapshotId"]="not-a-hash";receipt.write_text(json.dumps(data))
    with self.assertRaisesRegex(RuntimeError,"MODEL_RETENTION_PROTECTION"):self.provision["protected_snapshots"]()
