@@ -26,7 +26,7 @@ export function strictModelTitle(o:ModelOffer,brand:string,allowUnknownAge=false
   for(const color of colors){
    const suffix=new RegExp(" +(?:[-–—] +)?"+escape(color)+"$");
    const match=name.match(suffix);
-   if(match&&(/\\d|\\b(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xxi)\\b/.test(name.slice(0,match.index))||/[-–—]/.test(match[0])||name.slice(0,match.index).endsWith(gender)))name=name.slice(0,match.index).trim();
+   if(match&&(/\d|\b(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xxi)\b/.test(name.slice(0,match.index))||/[-–—]/.test(match[0])||name.slice(0,match.index).endsWith(gender)))name=name.slice(0,match.index).trim();
   }
   const explicit=name.match(/ +(?:n[º°o]|tamanho|tam\.?) *(\d{2}(?:[.,]5)?)(?: br)?$/);
   if(explicit&&sizes.has(Number(explicit[1].replace(",","."))))name=name.slice(0,explicit.index).trim();
