@@ -195,12 +195,12 @@ export function assignExactCompilerModels(inputs:Input[]){
  * ordered token check. No GTIN equality across different color/size variants. */
 const titleWords=(s:string)=>fold(s).match(/[a-z0-9]+(?:[.-][a-z0-9]+)*/g)??[];
 const presentation=new Set("tenis sneakers sneaker calcado calcados chuteira chuteiras de do da para masculino masculina feminino feminina unissex unisex adulto infantil juvenil kids bebe menino menina meninos meninas cor tamanho tam numero br".split(" "));
-const simpleColors=new Set("branco branca preto preta azul cinza verde vermelho vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor bordo vinho rose turquesa grey gray black blue red pink green yellow orange brown escuro escura claro clara".split(" "));
+const simpleColors=new Set("branco branca preto preta azul cinza verde vermelho vermelha rosa amarelo amarela laranja marrom bege roxo roxa lilas grafite marinho prata dourado dourada off white incolor bordo vinho rose turquesa violeta cobre chalk grey gray black blue red pink green yellow orange brown escuro escura claro clara".split(" "));
 const reviewedBuckets=new Set([...reviewKeys].map(k=>{const [brand,,gender,age]=JSON.parse(k);return JSON.stringify([brand,gender,age])}));
 function catalogTitleKey(i:Input,universal=false){
  const o=i.offer;
  const explicitSurface=/\b(?:futsal|salao|society|campo)\b/.test(fold(o.name));
- if(!titleDemographicsAgree(o)||!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||(!universal&&!reviewedBuckets.has(JSON.stringify([i.brand,o.gender,o.ageGroup]))&&!explicitSurface))return null;
+ if(!titleDemographicsAgree(o)||(!universal&&(!o.gender||!o.ageGroup))||o.universe!=="SNEAKER_CONFIRMED"||(!universal&&!reviewedBuckets.has(JSON.stringify([i.brand,o.gender,o.ageGroup]))&&!explicitSurface))return null;
  const p=discoverV3(o);
  if(p.proposalKind!=="TITLE_HYPOTHESIS"||p.decision!=="ELIGIBLE"||p.brand!==i.brand||!p.proposal)return null;
  const key=JSON.stringify([i.brand,p.proposal,o.gender,o.ageGroup]);
@@ -213,7 +213,7 @@ function catalogTitleKey(i:Input,universal=false){
   const stated=surface==="Futebol Society"?/\bsociety\b/:surface==="Futebol de Salão (Futsal)"?/\b(?:futsal|salao)\b/:surface==="Futebol de Campo"?/\bcampo\b/:null;
   if(!stated?.test(raw))return null;
  }
- const tokenize=(value:string)=>universal?titleWords(fold(value).replace(/\bn[º°]\s*/g,"numero ")).flatMap(w=>{
+ const tokenize=(value:string)=>universal?titleWords(fold(value.replace(/\bn[º°]\s*/gi," numero ").replace(/\b(?:nro|num)\.?\s*(?=[:\d])/gi," numero ")).replace(/(\d),5\b/g,"$1.5")).flatMap(w=>{
   if(i.brand==="Asics"&&w.startsWith("gel-"))return w.split("-");
   if(i.brand==="Adidas"&&/^(?:sl|rc)\d+$/.test(w))return w.replace(/^(sl|rc)(\d+)$/,"$1 $2").split(" ");
   if(/^\d{3,4}v\d+$/.test(w))return w.replace(/^(\d{3,4})(v\d+)$/,"$1 $2").split(" ");
@@ -263,8 +263,13 @@ function catalogTitleKey(i:Input,universal=false){
    // Known color words after a reviewed exact model are title metadata,
    // even when the particular merchant did not provide variant color.
    // Never copy these words into the actual offer's color field.
-   const isColor=(token:string)=>Boolean(token)&&token.split("-").every(x=>sourceColors.has(x)||reviewed&&simpleColors.has(x));
-   if(reviewed&&isColor(w))continue;
+   // All qualifying models already require a reviewed expression or an exact
+   // distinctive numbered expression. A trailing plain chromatic label is
+   // presentation metadata, even without a variant attribute. A qualifier
+   // such as "claro" or "off" alone is not sufficient.
+   const qualifier=(x:string)=>["claro","clara","escuro","escura","off"].includes(x);
+   const isColor=(token:string)=>Boolean(token)&&token.split("-").every(x=>sourceColors.has(x)||simpleColors.has(x))&&token.split("-").some(x=>!qualifier(x));
+   if(isColor(w)||qualifier(w)&&(isColor(words[n-1])||isColor(words[n+1])))continue;
    if(w==="e"&&isColor(words[n-1])&&isColor(words[n+1]))continue;
    const color=suffixColors.find(p=>p.every((x,j)=>words[n+j]===x));
    if(color){n+=color.length-1;continue}
@@ -276,7 +281,9 @@ function catalogTitleKey(i:Input,universal=false){
   // arbitrary adjectives, or unconfirmed numeric suffixes.
   return null;
  }
- return at===expected.length&&brandSeen?(universal?JSON.stringify([i.brand,p.proposal,o.gender,o.ageGroup,surface?[surface]:[...p.sports].sort()]):key):null;
+ // Structured selected brand is independently verified by V3; a missing
+ // title brand alone need not fragment a distinctive, exact model.
+ return at===expected.length&&(brandSeen||universal&&p.brandEvidence==="APPROVED_SOURCE_BRAND")?(universal?JSON.stringify([i.brand,p.proposal,o.gender,o.ageGroup,surface?[surface]:[...p.sports].sort()]):key):null;
 }
 export function assignReviewedCatalogTitles(inputs:Input[]){
  const groups=new Map<string,Input[]>(),byCard=new Map<string,Input[]>(),gtins=new Map<string,Input[]>(),keys=new Map<Input,string>();
@@ -394,7 +401,9 @@ export function assignUniversalCatalogTitles(inputs:Input[]){
  for(const [key,units] of groups){
   const rows=units.flat();
   const stores=new Set(rows.map(r=>r.offer.merchant)),origins=new Set(rows.map(r=>source(r.offer)));
-  if(stores.size>=2&&origins.size>=2){merge(key,units,true);continue}
+  // Unknown demographics are never equated with known ones or combined
+  // across suppliers; exact local titles can still form a single card.
+  if(rows[0].offer.gender&&rows[0].offer.ageGroup&&stores.size>=2&&origins.size>=2){merge(key,units,true);continue}
   const local=new Map<string,Input[][]>();
   for(const unit of units){
    const id=source(unit[0].offer);
