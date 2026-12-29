@@ -22,7 +22,7 @@ export interface CatalogBestOffer {
 export interface CatalogPriceVariantSummary {color:string|null;sizes:number[];unknownSize:boolean;offers:number}
 export interface CatalogModelPriceGroup {merchant:string;priceCents:number;offerCount:number;variants:CatalogPriceVariantSummary[]}
 export interface CatalogModelOption {
- sourceProductId:string;merchant:string;size:number|null;color:string|null;sizeOrigin?:string|null;
+ sourceProductId:string;merchant:string;size:number|null;color:string|null;sizeOrigin?:string|null;colorOrigin?:string|null;
  offer:CatalogBestOffer;
  priceGroupCount?:number|null;storeOfferCount?:number|null;priceGroupVariants?:CatalogPriceVariantSummary[]|null;
  history?:{windowDays:number;points:number;previousCents:number;previousAt:string;minimumCents:number;dropPercent:number|null}|null;
