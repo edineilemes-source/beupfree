@@ -1,4 +1,4 @@
-import type {ModelIdentity,ModelOffer} from "./modelCards";
+import {titleDemographicsAgree,type ModelIdentity,type ModelOffer} from "./modelCards";
 import {evaluateV3,discoverV3} from "../../shared/product-knowledge/compilerV3";
 type Input={offer:ModelOffer;identity:ModelIdentity;brand:string};
 const fold=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ");
@@ -8,19 +8,31 @@ const product=(o:ModelOffer)=>JSON.stringify([o.provider,o.merchantKey,o.product
 /** Strict title evidence. Only remove confirmed presentation metadata at
  * a boundary. Preserve model generations, punctuation and technical suffixes. */
 export function strictModelTitle(o:ModelOffer,brand:string,allowUnknownAge=false){
- if(!o.gender||(!o.ageGroup&&!allowUnknownAge)||o.universe!=="SNEAKER_CONFIRMED"||!["PERFORMANCE","HYBRID"].includes(o.style))return null;
+ if(!titleDemographicsAgree(o)||!o.gender||(!o.ageGroup&&!allowUnknownAge)||o.universe!=="SNEAKER_CONFIRMED"||!["PERFORMANCE","HYBRID"].includes(o.style))return null;
  const b=fold(brand),brandRx=escape(b);
  let name=fold(o.name);
  const prefix=new RegExp("^(?:tenis(?: de (?:corrida|treino|basquete|tenis|volei|trilha))? )?"+brandRx+" +");
  if(!prefix.test(name))return null;
  name=name.replace(prefix,"").replace(new RegExp(" +[-–—] +"+brandRx+"$"),"");
- const color=o.color&&o.colorFamilyIds?.length?fold(o.color):"";
+ const colors=[...new Set([...(o.titleColors??[]),...(o.color&&o.colorFamilyIds?.length?[o.color]:[])].map(fold).filter(Boolean))].sort((a,b)=>b.length-a.length);
  const gender=fold(o.gender),age=o.ageGroup?fold(o.ageGroup):null;
- // A colour is removable only as an explicit delimiter-separated, confirmed field.
- if(color){name=name.replace(new RegExp(" +[-–—] +"+escape(color)+"$"),"");
-  name=name.replace(new RegExp("("+gender+(age?"(?: +"+age+")?":"")+") +"+escape(color)+"$"),"$1");
- }
- if(o.size!==null)name=name.replace(new RegExp(" +(?:n[º°o]|tamanho|tam\\.?) *"+escape(String(o.size))+"(?: br)?$"),"");
+ const sizes=new Set([...(o.titleSizes??[]),...(o.size===null?[]:[String(o.size)])].map(Number));
+ // Strip only a verified color suffix or a size belonging to this supplier
+ // product. Require a preceding model generation for a bare number, never
+ // delete the single generation (e.g. Pegasus 40).
+ let prior:string;
+ do{
+  prior=name;
+  for(const color of colors){
+   const suffix=new RegExp(" +(?:[-–—] +)?"+escape(color)+"$");
+   const match=name.match(suffix);
+   if(match&&(/\d|\b(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xxi)\b/.test(name.slice(0,match.index))||/[-–—]/.test(match[0])||name.slice(0,match.index).endsWith(gender)))name=name.slice(0,match.index).trim();
+  }
+  const explicit=name.match(/ +(?:n[º°o]|tamanho|tam\.?) *(\d{2}(?:[.,]5)?)(?: br)?$/);
+  if(explicit&&sizes.has(Number(explicit[1].replace(",","."))))name=name.slice(0,explicit.index).trim();
+  const bare=name.match(/ +(\d{2}(?:[.,]5)?)$/);
+  if(bare&&sizes.has(Number(bare[1].replace(",",".")))&&/\d|\b(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xxi)\b/.test(name.slice(0,bare.index)))name=name.slice(0,bare.index).trim();
+ }while(name!==prior);
  // Suppliers sometimes append the same audience twice, e.g.
  // "Revolution 8 Utility Masculino - Masculino". Remove only trailing
  // tokens which match the structured demographics, not other editions.
@@ -52,7 +64,7 @@ export function assignEvidenceModels(inputs:Input[]){
  for(const input of inputs){
   const o=input.offer;
   if(input.identity.evidence==="SOURCE_ONLY"&&!o.verifiedMaster){
-   const ck=JSON.stringify([o.name,input.brand,o.gender,o.ageGroup,o.style,o.activities,o.universe,o.color,o.colorFamilyIds,o.size]);
+   const ck=JSON.stringify([o.name,input.brand,o.gender,o.ageGroup,o.style,o.activities,o.universe,o.color,o.colorFamilyIds,o.size,o.titleSizes,o.titleColors]);
    let c=cache.get(ck);if(c===undefined){c=strictModelTitle(o,input.brand);cache.set(ck,c)}
    if(c){const g=groups.get(c.key)??{name:c.name,rows:[]};g.rows.push(input);groups.set(c.key,g);candidates.set(input,c.key)}
   }
@@ -90,7 +102,7 @@ export function assignCandidateEvidence(inputs:Input[],titleResult?:{confirmedKe
   const card=byCard.get(i.identity.key)??[];card.push(i);byCard.set(i.identity.key,card);
   if(validCanonicalGtin(o.gtin)){const g=byGtin.get(o.gtin)??[];g.push(i);byGtin.set(o.gtin,g)}
   if(!["SOURCE_ONLY","SOURCE_MODEL"].includes(i.identity.evidence)||o.verifiedMaster||!o.gender||!o.ageGroup)continue;
-  const ck=JSON.stringify([o.name,o.brand,o.merchant,o.style,o.universe,o.activities,o.colors,o.sizes,o.gender,o.ageGroup]);
+  const ck=JSON.stringify([o.name,o.brand,o.merchant,o.style,o.universe,o.activities,o.colors,o.sizes,o.titleSizes,o.titleColors,o.gender,o.ageGroup]);
   let key=cache.get(ck);
   if(key===undefined){
    const p=discoverV3(o);
@@ -143,7 +155,7 @@ export function assignExactCompilerModels(inputs:Input[]){
   const o=i.offer;const rows=cards.get(i.identity.key)??[];rows.push(i);cards.set(i.identity.key,rows);
   if(validCanonicalGtin(o.gtin)){const rows=gtins.get(o.gtin)??[];rows.push(i);gtins.set(o.gtin,rows)}
   if(!["SOURCE_ONLY","SOURCE_MODEL"].includes(i.identity.evidence)||o.verifiedMaster)continue;
-  const ck=JSON.stringify([o.name,o.brand,o.merchant,o.gender,o.ageGroup,o.style,o.universe,o.activities,o.color,o.colorFamilyIds,o.size,o.sizes,o.colors]);
+  const ck=JSON.stringify([o.name,o.brand,o.merchant,o.gender,o.ageGroup,o.style,o.universe,o.activities,o.color,o.colorFamilyIds,o.size,o.sizes,o.colors,o.titleSizes,o.titleColors]);
   let c=cache.get(ck);
   if(c===undefined){
    const strict=strictModelTitle(o,i.brand),compiled=discoverV3(o);
@@ -187,7 +199,7 @@ const reviewedBuckets=new Set([...reviewKeys].map(k=>{const [brand,,gender,age]=
 function catalogTitleKey(i:Input){
  const o=i.offer;
  const explicitSurface=/\b(?:futsal|salao|society|campo)\b/.test(fold(o.name));
- if(!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||(!reviewedBuckets.has(JSON.stringify([i.brand,o.gender,o.ageGroup]))&&!explicitSurface))return null;
+ if(!titleDemographicsAgree(o)||!o.gender||!o.ageGroup||o.universe!=="SNEAKER_CONFIRMED"||(!reviewedBuckets.has(JSON.stringify([i.brand,o.gender,o.ageGroup]))&&!explicitSurface))return null;
  const p=discoverV3(o);
  if(p.proposalKind!=="TITLE_HYPOTHESIS"||p.decision!=="ELIGIBLE"||p.brand!==i.brand||!p.proposal)return null;
  const key=JSON.stringify([i.brand,p.proposal,o.gender,o.ageGroup]);
@@ -209,7 +221,7 @@ function catalogTitleKey(i:Input){
  if(!reviewed&&(expected.length<2||!expected.some(w=>/\d/.test(w)||/^(?:ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xxi)$/.test(w))))return null;
  // All technical words must survive, in order. Ignore only known metadata,
  // confirmed simple colors, and sizes explicitly labeled and corroborated.
- const sourceColors=new Set(titleWords([o.color??"",...(o.colors??[]),...(o.colorFamilyIds??[])].join(" ")).filter(w=>simpleColors.has(w)));
+ const sourceColors=new Set(titleWords([o.color??"",...(o.colors??[]),...(o.titleColors??[]),...(o.colorFamilyIds??[])].join(" ")).filter(w=>simpleColors.has(w)));
  const allowedSport=new Set<string>();
  if(surface){
   if(p.sports.filter(x=>x.startsWith("Futebol")).length!==1||!p.sports.some(x=>x===surface))return null;
@@ -233,7 +245,7 @@ function catalogTitleKey(i:Input){
   if(w==="adulto"&&o.ageGroup!=="ADULTO")return null;
   if(presentation.has(w)||allowedSport.has(w))continue;
   if(w.split("-").every(x=>sourceColors.has(x)))continue;
-  if(at===expected.length&&o.size!==null&&Number(w)===o.size&&["tam","tamanho","numero"].includes(words[n-1]??""))continue;
+  if(at===expected.length&&/^\d{2}$/.test(w)&&[...(o.titleSizes??[]),...(o.size===null?[]:[String(o.size)])].includes(w)&&(["tam","tamanho","numero"].includes(words[n-1]??"")||expected.some(x=>/\d/.test(x))))continue;
   // Do not erase TR, GTX, TF/TT, FG/AG, IC/IN, versions, edition names,
   // arbitrary adjectives, or unconfirmed numeric suffixes.
   return null;
@@ -246,7 +258,7 @@ export function assignReviewedCatalogTitles(inputs:Input[]){
  for(const i of inputs){
   const o=i.offer;const rows=byCard.get(i.identity.key)??[];rows.push(i);byCard.set(i.identity.key,rows);
   if(validCanonicalGtin(o.gtin)){const list=gtins.get(o.gtin)??[];list.push(i);gtins.set(o.gtin,list)}
-  const ck=JSON.stringify([o.name,o.brand,o.merchant,i.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.colors,o.color,o.colorFamilyIds,o.sizes,o.size]);
+  const ck=JSON.stringify([o.name,o.brand,o.merchant,i.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.colors,o.color,o.colorFamilyIds,o.sizes,o.size,o.titleSizes,o.titleColors]);
   let k=cache.get(ck);if(k===undefined){k=catalogTitleKey(i);cache.set(ck,k)}
   if(k)keys.set(i,k);
  }
@@ -287,12 +299,12 @@ export function assignRepeatedSupplierTitles(inputs:Input[]){
  const keyFor=(i:Input)=>{
   const o=i.offer;
   if(i.identity.evidence!=="SOURCE_ONLY"||o.verifiedMaster)return null;
-  const ck=JSON.stringify([source(o),o.merchant,o.name,i.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.color,o.colorFamilyIds,o.size,o.sizes,o.colors]);
+  const ck=JSON.stringify([source(o),o.merchant,o.name,i.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.color,o.colorFamilyIds,o.size,o.sizes,o.colors,o.titleSizes,o.titleColors]);
   let cached=cache.get(ck);if(cached!==undefined)return cached;
   const strict=strictModelTitle(o,i.brand,true);
   const v3=strict?discoverV3(o):null;
   cached=strict&&v3?.proposalKind==="TITLE_HYPOTHESIS"&&v3.proposal&&v3.sports.length>0&&fold(v3.proposal.split(" · ")[0])===fold(strict.name)
-   ?{key:JSON.stringify([source(o),fold(o.name),strict.key,[...v3.sports].sort()]),name:strict.name}:null;
+   ?{key:JSON.stringify([source(o),strict.key,[...v3.sports].sort()]),name:strict.name}:null;
   cache.set(ck,cached);return cached;
  };
  for(const rows of cards.values()){

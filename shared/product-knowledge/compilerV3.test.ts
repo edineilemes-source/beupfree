@@ -145,3 +145,17 @@ test("manufacturer-reviewed expansion retains model generations and technical va
   assert.notEqual(b.proposal,a.proposal);assert.equal(b.masterMergeAllowed,false);
  }
 });
+
+test("V3 model identity separates catalog title suffixes from the true model number",()=>{
+ for(const [brand,model] of [["Olympikus","Corre Vento 3"],["Nike","Revolution 8"],["Asics","Novablast 5 TR"],["Adidas","Duramo Speed 2"],["Mizuno","Wave Rider 28"]]){
+  const title="Tênis "+brand+" "+model+" 41 Azul";
+  const r=discoverV3({...base,brand,name:title,sizes:["36"],titleSizes:["36","41"],titleColors:["Azul"]});
+  assert.equal(r.proposal,brand+" "+model,title);
+ }
+ const orange=discoverV3({...base,brand:"Olympikus",name:"Tênis Olympikus Corre Vento 3 41 Laranja",sizes:["34"],titleSizes:["34","39"],titleColors:["Laranja"]});
+ assert.equal(orange.proposal,"Olympikus Corre Vento 3"); // title size not offered
+ const lone=discoverV3({...base,brand:"Nike",name:"Tênis Nike Pegasus 40",sizes:["40"]});
+ assert.equal(lone.proposal,"Nike Pegasus 40");
+ const unknown=discoverV3({...base,brand:"Nike",name:"Tênis Nike Pegasus 40 41",sizes:["37"]});
+ assert.notEqual(unknown.proposal,"Nike Pegasus 40");
+});
