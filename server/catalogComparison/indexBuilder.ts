@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {modelIdentity,offerIdentity,withProductTitleEvidence,type ModelOffer,type ModelIdentity} from "./modelCards";
-import {assignEvidenceModels,assignCandidateEvidence,assignExactCompilerModels,assignReviewedCatalogTitles,assignRepeatedSupplierTitles} from "./modelEvidence";
+import {assignEvidenceModels,assignCandidateEvidence,assignExactCompilerModels,assignReviewedCatalogTitles,assignRepeatedSupplierTitles,assignUniversalCatalogTitles} from "./modelEvidence";
 import {findSelectedBrandFromField} from "../../shared/product-knowledge/brand-policy";
 import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../../shared/demographicTaxonomy";
 import {COLOR_TAXONOMY_VERSION} from "../../shared/colorTaxonomy";
@@ -50,9 +50,13 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships,onCa
  }
  assignEvidenceModels(inputs);
  const titleResult=assignReviewedCatalogTitles(inputs);
- const candidateValidation=assignCandidateEvidence(inputs,titleResult);onCandidateValidation?.(candidateValidation);
+ const confirmed=new Set<string>();
+ const candidateValidation=assignCandidateEvidence(inputs,titleResult,confirmed);
  assignExactCompilerModels(inputs);
  assignRepeatedSupplierTitles(inputs);
+ const residual=assignUniversalCatalogTitles(inputs);
+ for(const k of residual.confirmedKeys)confirmed.add(k);
+ onCandidateValidation?.({...candidateValidation,corroborated:confirmed.size,unconfirmed:candidateValidation.reviewed-confirmed.size,mergedCards:candidateValidation.mergedCards+residual.mergedCards});
  const rows=[];
  for(const {offer:o,identity,brand} of inputs){
   const modelId=hash(identity.key),name=identity.evidence==="SOURCE_ONLY"?identity.name:identity.name+(o.gender==="FEMININO"?" Feminino":o.gender==="MASCULINO"?" Masculino":o.gender==="UNISSEX"?" Unissex":"")+(o.ageGroup==="INFANTIL"?" Infantil":o.ageGroup==="BEBE"?" Bebê":"");
