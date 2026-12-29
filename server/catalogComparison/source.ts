@@ -1,6 +1,7 @@
 import {DEMOGRAPHIC_TAXONOMY_VERSION,type Gender,type AgeGroup} from "../../shared/demographicTaxonomy";
-import {normalizeCatalogSize,normalizeCatalogColour,evaluateCommercialPrice} from "../integrations/awin/operationalCatalog";
+import {normalizeCatalogSize,evaluateCommercialPrice} from "../integrations/awin/operationalCatalog";
 import {inferNetshoesSkuSize} from "../integrations/rakuten/skuSize";
+import {resolveVariantColor} from "./variantColor";
 import type {ModelOffer} from "./modelCards";
 import {normalizeObservation,type ValidObservation} from "../priceHistory/ledger";
 type Queryable={query:(sql:string,params?:any[])=>Promise<{rows:any[]}>};
@@ -35,14 +36,14 @@ function parseRow(r:any,observedAt:string){
  const rawSize=normalizeCatalogSize(r.size,r.audience_normalized==="INFANTIL"?"INFANTIL":"UNKNOWN");
  let size=rawSize.status==="NORMALIZED_SAFE"?rawSize.normalized:null;
  if(size===null&&!String(r.size??"").trim()&&r.provider==="rakuten"&&r.merchant_key==="43984"&&r.merchant==="Netshoes"&&/^[0-9]{14}$/.test(String(r.gtin??"")))size=inferNetshoesSkuSize(r.sku)?.size??null;
- const color=normalizeCatalogColour(r.colour);
+ const {color,origin:colorOrigin}=resolveVariantColor({provider:r.provider,merchantKey:r.merchant_key,merchant:r.merchant,name:r.product_name,sku:r.sku,link:r.affiliate_url,declared:r.colour});
  const sourceUpdatedAt=r.last_seen_at instanceof Date&&Number.isFinite(r.last_seen_at.getTime())&&r.last_seen_at.toISOString()<=observedAt?r.last_seen_at.toISOString():null;
  const base={provider:r.provider as string,merchantKey:r.merchant_key as string,variantKey:r.variant_key as string,offerKey:r.offer_key as string,
   currency:r.currency as string,priceCents:current,previousCents:price.status==="PROMOTION_CONFIRMED"?previous:null,
   advertisedDiscount:price.status==="PROMOTION_CONFIRMED"?price.discountPercent:null,available:r.in_stock===true&&r.is_for_sale!==false,
   size,color:color.raw};
  const observation=normalizeObservation({...base,observedAt,sourceUpdatedAt});
- const offer:ModelOffer={...base,sourceImage:r.variant_image??r.primary_image_url??null,affiliateUrl:r.affiliate_url??null,sourceUpdatedAt,sizeOrigin:size!==null&&rawSize.normalized===null?"NETSHOES_SKU_INFERRED":null,audience:r.audience_normalized??null,colorFamilyIds:color.taxonomy.projectionEligible?color.taxonomy.colorFamilyIds:[],sku:r.sku??null,gtin:r.gtin??null,productKey:r.product_id,productId:r.product_id,offerId:r.offer_id,name:r.product_name,brand:r.brand_raw,merchant:r.merchant,
+ const offer:ModelOffer={...base,sourceImage:r.variant_image??r.primary_image_url??null,affiliateUrl:r.affiliate_url??null,sourceUpdatedAt,sizeOrigin:size!==null&&rawSize.normalized===null?"NETSHOES_SKU_INFERRED":null,audience:r.audience_normalized??null,colorOrigin,colorFamilyIds:color.taxonomy.projectionEligible?color.taxonomy.colorFamilyIds:[],sku:r.sku??null,gtin:r.gtin??null,productKey:r.product_id,productId:r.product_id,offerId:r.offer_id,name:r.product_name,brand:r.brand_raw,merchant:r.merchant,
   gender:r.gender_normalized as Gender|null,ageGroup:r.age_group_normalized as AgeGroup|null,
   universe:r.universe,style:r.style,activities:r.activities??[],sizes:size===null?[]:[String(size)],colors:color.normalized??[]};
  return {offer,observation,rejectedReference};
