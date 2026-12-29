@@ -152,3 +152,38 @@ test("same price across 30 colours has one store-price group; different prices a
   const wrong=await repo.getModelOptions(id,{sizes:[36]},1,50,{merchant:"Dafiti",priceCents:89990});assert.equal(wrong.total,0);
  }finally{await client.query("ROLLBACK");client.release();await db.end()}
 });
+
+test("retention removes only disposable snapshots, keeps active/rollback/live and leaves every price observation intact",async()=>{
+ const url=new URL(process.env.MODEL_INDEX_FIXTURE_URL??"");
+ assert.equal(url.hostname,"127.0.0.1");assert.equal(url.pathname,"/uppulse_model_fixture");assert.equal(url.username,"postgres");
+ const db=new pg.Pool({connectionString:url.href,max:1});const client=await db.connect();
+ try{
+  await client.query("BEGIN");
+  const active=(await client.query("SELECT snapshot_id FROM uppulse_model_index.active WHERE slot=1")).rows[0].snapshot_id;
+  const before=(await client.query("SELECT * FROM uppulse_price_history.observations ORDER BY batch_id,provider,merchant_key,variant_key,offer_key")).rows;
+  const batches=(await client.query("SELECT * FROM uppulse_price_history.batches ORDER BY batch_id")).rows;
+  const base:ModelOffer={provider:"awin",merchantKey:"17697",merchant:"Dafiti",productKey:"ret",productId:"ret",offerId:"ret",variantKey:"ret",offerKey:"ret",name:"Tênis Nike Revolution 8 Feminino",brand:"Nike",gender:"FEMININO",ageGroup:"ADULTO",universe:"SNEAKER_CONFIRMED",style:"PERFORMANCE",activities:["RUNNING"],size:37,sizes:["37"],color:"Rosa",colors:["Rosa"],colorFamilyIds:["rosa"],priceCents:29990,previousCents:null,advertisedDiscount:null,currency:"BRL",available:true,affiliateUrl:"https://example.com/ret"};
+  const make=(day:string)=>persistModelIndex(client,"e".repeat(40),day,buildModelIndex([base],new Map()));
+  const obsolete=await make("2026-12-20T12:00:00.000Z");
+  const live=await make("2026-12-21T12:00:00.000Z");
+  const rollback=await make("2026-12-22T12:00:00.000Z");
+  const next=await make("2026-12-23T12:00:00.000Z");
+  await client.query("SAVEPOINT denial");
+  await client.query("SET LOCAL ROLE model_fixture_writer");
+  await assert.rejects(client.query("SELECT uppulse_model_index.prune_snapshots($1)",[[live.snapshotId]]),/permission denied/);
+  await client.query("ROLLBACK TO SAVEPOINT denial");
+  await client.query("SAVEPOINT invalid");
+  await assert.rejects(client.query("SELECT uppulse_model_index.prune_snapshots($1)",[["f".repeat(64)]]),/MODEL_RETENTION_MISSING_PROTECTION/);
+  await client.query("ROLLBACK TO SAVEPOINT invalid");
+  const protection=[live.snapshotId];
+  const result=(await client.query("SELECT uppulse_model_index.prune_snapshots($1) result",[protection])).rows[0].result;
+  assert.equal(result.removedSnapshots,2);assert.equal(result.removedOffers,5);
+  assert.deepEqual((await client.query("SELECT id FROM uppulse_model_index.snapshots ORDER BY id")).rows.map(r=>r.id),[live.snapshotId,rollback.snapshotId,next.snapshotId].sort());
+  assert.equal((await client.query("SELECT count(*)::int n FROM uppulse_model_index.offers WHERE snapshot_id=ANY($1)",[[obsolete.snapshotId,active]])).rows[0].n,0);
+  assert.equal((await client.query("SELECT snapshot_id FROM uppulse_model_index.active")).rows[0].snapshot_id,next.snapshotId);
+  assert.equal((await client.query("SELECT payload->>'affiliate_url' link,price_cents::int price,colors,size::int size FROM uppulse_model_index.offers WHERE snapshot_id=$1",[live.snapshotId])).rows[0].link,base.affiliateUrl);
+  assert.deepEqual((await client.query("SELECT * FROM uppulse_price_history.observations ORDER BY batch_id,provider,merchant_key,variant_key,offer_key")).rows,before);
+  assert.deepEqual((await client.query("SELECT * FROM uppulse_price_history.batches ORDER BY batch_id")).rows,batches);
+  assert.deepEqual((await client.query("SELECT uppulse_model_index.prune_snapshots($1) result",[protection])).rows[0].result,{removedSnapshots:0,removedOffers:0});
+ }finally{await client.query("ROLLBACK");client.release();await db.end()}
+});
