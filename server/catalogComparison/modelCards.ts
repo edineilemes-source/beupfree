@@ -50,7 +50,10 @@ export function modelIdentity(o:ModelOffer):ModelIdentity{
  if(reviewed.proposalKind==="REVIEWED_SEED"&&reviewed.reviewedModel&&reviewed.brand){
   const name=reviewed.reviewedModel.canonicalName;
   if(o.verifiedMaster&&o.verifiedMaster.canonicalName!==name)return fallback;
-  // Missing gender is not Unissex. Only the same supplier may consolidate\n  // its unclassified variants; they cannot join known genders or stores.\n  if(!o.gender)return {key:JSON.stringify(["reviewed-source-unknown-gender",o.provider,o.merchantKey,reviewed.brand,name,o.ageGroup]),name,evidence:"SOURCE_MODEL" as const};\n  return {key:JSON.stringify(["reviewed-model",reviewed.brand,name,o.gender,o.ageGroup]),name,evidence:"REVIEWED_MODEL" as const};
+  // Missing gender is not Unissex. Only the same supplier may consolidate
+  // its unclassified variants; they cannot join known genders or stores.
+  if(!o.gender)return {key:JSON.stringify(["reviewed-source-unknown-gender",o.provider,o.merchantKey,reviewed.brand,name,o.ageGroup]),name,evidence:"SOURCE_MODEL" as const};
+  return {key:JSON.stringify(["reviewed-model",reviewed.brand,name,o.gender,o.ageGroup]),name,evidence:"REVIEWED_MODEL" as const};
  }
  if(o.gender&&o.verifiedMaster?.id&&o.verifiedMaster.canonicalName&&reviewed.decision==="ELIGIBLE"){
   return {key:JSON.stringify(["master",o.verifiedMaster.id,o.gender,o.ageGroup]),name:o.verifiedMaster.canonicalName,evidence:"CURRENT_MASTER" as const};
