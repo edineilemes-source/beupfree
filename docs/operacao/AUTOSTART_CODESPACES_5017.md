@@ -6,7 +6,13 @@ A configuração `.devcontainer/devcontainer.json` mantém a imagem padrão do G
 
 O Codespace já existente usa uma configuração efetiva anterior à inclusão do devcontainer no GitHub. Não reconstruir automaticamente: arquivos fora de /workspaces, inclusive instalação da ponte, configurações privadas e armazenamento do Docker, podem ser afetados. Confirmar a configuração efetiva e realizar backup/restauração verificáveis antes de qualquer rebuild.
 
-Para uso pelo editor enquanto não se homologa postStart no container existente, a tarefa VS Code em `.vscode/tasks.json` executa o mesmo hook ao abrir a pasta (runOn: folderOpen). É necessário que a pasta realmente aberta no editor contenha ambos os arquivos, e que seu proprietário autorize tarefas automáticas nessa pasta uma única vez. Não executar git pull/reset no checkout de trabalho divergente; o proprietário pode adicionar somente os dois arquivos a partir do SHA oficial, sem sobrescrever configuração preexistente. Isso permite reinicialização pelo editor sem terminal e sem reconstrução. Não equivale a postStart headless.
+Para uso pelo editor enquanto não se homologa postStart no container existente, a tarefa VS Code em `.vscode/tasks.json` executa o mesmo hook ao abrir a pasta (runOn: folderOpen). É necessário que a pasta realmente aberta no editor contenha ambos os arquivos, e que seu proprietário autorize tarefas automáticas nessa pasta uma única vez. Não executar git pull/reset no checkout de trabalho divergente; o proprietário pode adicionar somente os dois arquivos a partir do SHA oficial, sem sobrescrever configuração preexistente. Instalador explícito (uma vez, ajuste a pasta ao editor realmente aberto, não a um checkout escolhido arbitrariamente):
+```bash
+cd /workspaces/uppulse-homologacao/missao9/codigo
+git fetch origin main &&
+git show origin/main:scripts/uppulse_enable_editor_autostart.sh | bash -s -- /workspaces/beupfree
+```
+O instalador recusa arquivos divergentes ou symlinks; não modifica o checkout operacional, não executa git checkout e não reinicia os bancos. Depois, no VS Code, abra essa pasta e autorize Tasks: Manage Automatic Tasks in Folder -> Allow Automatic Tasks, uma vez. Isso permite reinicialização pelo editor sem terminal e sem reconstrução. Não equivale a postStart headless.
 
 A instalação já existente também mantém a recuperação por abertura de terminal como contingência. O script ensure serializa chamadas simultâneas por lock; lotes, credenciais, volumes e catálogo não são alterados.
 
