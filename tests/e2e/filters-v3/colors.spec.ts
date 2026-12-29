@@ -113,10 +113,26 @@ test("busca compilada gera filtros selecionados e conserva alterações manuais"
 test("compact storefront: original logo, no promo area, each store price above its variants",async({page})=>{
  const fixture=product("model-fixture","azul","Nike",295.77);
  fixture.modelComparison={id:"model-fixture",sourceProductId:fixture.id,evidence:"REVIEWED_MODEL",offerCount:4,bestPromotion:null,stores:[
-  {sourceProductId:fixture.id,merchant:"Netshoes",size:34,color:null,priceGroupCount:2,priceGroupVariants:[{color:null,sizes:[34],unknownSize:false,offers:1}],offer:{id:"net-34",currentPrice:"295.77",originalPrice:null,discountPercent:null,affiliateUrl:"https://example.com/net-34",freeShipping:false}},
+  {sourceProductId:fixture.id,merchant:"Netshoes",size:34,color:null,priceGroupCount:2,priceGroupVariants:[{color:null,sizes:[34],unknownSize:true,offers:1}],offer:{id:"net-34",currentPrice:"295.77",originalPrice:null,discountPercent:null,affiliateUrl:"https://example.com/net-34",freeShipping:false}},
   {sourceProductId:fixture.id,merchant:"Dafiti BR",size:39,color:"Rosa",priceGroupCount:1,priceGroupVariants:[{color:"Rosa",sizes:[39],unknownSize:false,offers:1},{color:"Azul",sizes:[34,35],unknownSize:false,offers:2}],offer:{id:"daf-39",currentPrice:"299.99",originalPrice:"399.99",discountPercent:25,affiliateUrl:"https://example.com/daf-39",freeShipping:false}}
  ]};
  await mockCatalog(page,true,[fixture]);
+ const fixtureStores=fixture.modelComparison.stores;
+ const requestedScopes:string[]=[];
+ await page.route('**/api/products?**',async route=>{
+  const params=new URL(route.request().url()).searchParams;
+  if(params.get('view')==='model-price-groups'){
+   requestedScopes.push("all:"+String(params.get('groupMerchant')));
+   return route.fulfill({json:{total:2,page:1,pageSize:20,groups:fixtureStores.map(o=>({merchant:o.merchant,priceCents:Math.round(Number(o.offer.currentPrice)*100),offerCount:1,variants:o.priceGroupVariants}))}});
+  }
+  if(params.get('view')==='model-options'){
+   const merchant=params.get('groupMerchant'),price=params.get('groupPriceCents');
+   requestedScopes.push(merchant+":"+price);
+   const options=fixtureStores.filter(o=>o.merchant===merchant&&Math.round(Number(o.offer.currentPrice)*100)===Number(price));
+   return route.fulfill({json:{total:options.length,page:1,pageSize:20,options}});
+  }
+  return route.fallback();
+ });
  await page.goto('/catalogo');
  const logo=page.getByTestId('img-logo');
  await expect(logo).toBeVisible();
@@ -125,19 +141,23 @@ test("compact storefront: original logo, no promo area, each store price above i
  await expect(page.getByTestId('text-hero-title')).toHaveCount(0);
  await expect(page.locator('[data-testid^="hero-promo-"]')).toHaveCount(0);
  const stores=page.getByTestId('model-store-offer');
+ const primary=page.getByTestId('button-buy-model-fixture');
+ const primaryBox=await primary.boundingBox();
+ expect(primaryBox).toBeTruthy();
  await expect(stores).toHaveCount(2);
  for(const store of await stores.all()){
   const name=await store.getByTestId('model-store-name').boundingBox();
   const price=await store.getByTestId('model-store-price').boundingBox();
   const variants=await store.getByTestId('model-store-variants').boundingBox();
-  const button=store.getByRole('button',{name:/Abrir oferta de/});
+  const button=store.getByTestId('model-store-link');
   const cta=await button.boundingBox();
   expect(name&&price&&variants&&cta).toBeTruthy();
   expect(price!.y).toBeGreaterThanOrEqual(name!.y+name!.height);
   expect(variants!.y).toBeGreaterThanOrEqual(price!.y+price!.height);
   expect(cta!.y).toBeGreaterThanOrEqual(variants!.y+variants!.height);
-  expect(cta!.height).toBeGreaterThanOrEqual(44);
-  expect(cta!.width).toBeGreaterThanOrEqual(price!.width-1);
+  expect(cta!.height).toBeLessThan(primaryBox!.height);
+  expect(cta!.width).toBeLessThanOrEqual(primaryBox!.width);
+  expect(await button.evaluate(el=>getComputedStyle(el).backgroundColor)).not.toBe(await primary.evaluate(el=>getComputedStyle(el).backgroundColor));
  }
  await expect(stores.nth(0)).toContainText('295,77');
  await expect(stores.nth(1)).toContainText('299,99');
@@ -145,8 +165,24 @@ test("compact storefront: original logo, no promo area, each store price above i
  await expect(stores.nth(1)).toContainText('Nº 34, 35');
  // Exact links are verified without navigating to or clicking a merchant.
  await page.evaluate(()=>{window.open=(...args)=>{document.body.dataset.testOpenedUrl=String(args[0]);return null}});
- await stores.nth(0).getByRole('button',{name:'Abrir oferta de Netshoes'}).click();
+ await stores.nth(0).getByTestId('model-store-link').click();
  await expect(page.locator('body')).toHaveAttribute('data-test-opened-url','https://example.com/net-34');
- await stores.nth(1).getByRole('button',{name:'Abrir oferta de Dafiti BR'}).click();
+ await stores.nth(1).getByTestId('model-store-link').click();
+ await expect(page.locator('body')).toHaveAttribute('data-test-opened-url','https://example.com/daf-39');
+ await expect(stores.nth(0)).not.toContainText('Tamanho não informado');
+ await expect(stores.nth(0)).not.toContainText('Cor não informada');
+ await expect(stores.nth(1)).not.toContainText('Oferta do botão');
+ await expect(page.getByTestId('model-all-prices')).toHaveCount(1);
+ await page.getByTestId('model-all-prices').click();
+ const dialog=page.getByRole('dialog');
+ await expect(dialog).toContainText('Netshoes');
+ await expect(dialog).toContainText('Dafiti BR');
+ await expect(dialog).toContainText('295,77');
+ await expect(dialog).toContainText('299,99');
+ expect(requestedScopes).toContain('all:null');
+ await dialog.getByRole('button',{name:/Escolher cor e numeração/}).nth(1).click();
+ await expect(dialog.getByTestId('model-store-link')).toHaveCount(1);
+ expect(requestedScopes).toContain('Dafiti BR:29999');
+ await dialog.getByTestId('model-store-link').click();
  await expect(page.locator('body')).toHaveAttribute('data-test-opened-url','https://example.com/daf-39');
 });
