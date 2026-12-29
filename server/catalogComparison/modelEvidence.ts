@@ -245,6 +245,16 @@ function catalogTitleKey(i:Input,universal=false){
   if(p.sports.includes("Corrida e Caminhada"))for(const w of ["corrida","caminhada","running","walking"])allowedSport.add(w);
   if(p.sports.includes("Academia e Fitness"))for(const w of ["treino","training","academia","fitness"])allowedSport.add(w);
  }
+ // Sport designators before the model are category labels, not editions.
+ // Never remove technical suffixes like Trail, Outdoor or Skate after it.
+ const sportPrefixes=new Set<string>();
+ if(universal&&!surface){
+  for(const [label,tokens] of [
+   ["Basquete",["basquete","basketball"]],["Vôlei",["volei","volleyball"]],
+   ["Tennis",["tennis","quadra"]],["Trilha",["trilha","trail"]],
+   ["Aventura",["aventura","outdoor"]],["Skate",["skate"]]
+  ] as const)if(p.sports.some(s=>s===label))for(const token of tokens)sportPrefixes.add(token);
+ }
  let at=0,brandSeen=false;
  for(let n=0;n<words.length;n++){
   const w=words[n];
@@ -257,7 +267,7 @@ function catalogTitleKey(i:Input,universal=false){
   if(["infantil","juvenil","kids"].includes(w)&&o.ageGroup!=="INFANTIL")return null;
   if(w==="bebe"&&o.ageGroup!=="BEBE")return null;
   if(w==="adulto"&&o.ageGroup!=="ADULTO")return null;
-  if(presentation.has(w)||allowedSport.has(w))continue;
+  if(presentation.has(w)||allowedSport.has(w)||at===0&&sportPrefixes.has(w))continue;
   if(w.split("-").every(x=>sourceColors.has(x)))continue;
   if(universal&&at===expected.length){
    // Known color words after a reviewed exact model are title metadata,
