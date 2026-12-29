@@ -60,7 +60,7 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships,onCa
    merchant_name:o.merchant,gender_normalized:o.gender,age_group_normalized:o.ageGroup,
    demographic_taxonomy_version:DEMOGRAPHIC_TAXONOMY_VERSION,universe:o.universe,style:o.style,activities:o.activities,
    normalized_sizes:o.size===null?[]:[o.size],normalized_colors:o.colors??[],color_family_ids:o.colorFamilyIds??[],color_taxonomy_version:COLOR_TAXONOMY_VERSION,
-   size_origin:o.sizeOrigin??null,primary_image_url:validUrl(o.sourceImage),source_updated_at:o.sourceUpdatedAt??null,
+   size_origin:o.sizeOrigin??null,color_origin:o.colorOrigin??null,primary_image_url:validUrl(o.sourceImage),source_updated_at:o.sourceUpdatedAt??null,
    current_price:(o.priceCents/100).toFixed(2),previous_price:((o.previousCents??o.priceCents)/100).toFixed(2),
    discount_percent:o.advertisedDiscount??0,promotion_status:o.advertisedDiscount!==null?"PROMOTION_CONFIRMED":"REGULAR_PRICE",
    affiliate_url:validUrl(o.affiliateUrl),model_id:modelId,model_evidence:identity.evidence,size:o.size,color:o.color,provider:o.provider,merchant_key:o.merchantKey,variant_key:o.variantKey,offer_key:o.offerKey};

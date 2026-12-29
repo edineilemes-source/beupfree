@@ -109,3 +109,50 @@ test("research queue: shared GTIN corroborates only matching cards and preserves
   assert.notEqual(rejected[0].identity.key,rejected[1].identity.key);
  }
 });
+
+import {netshoesUrlColor,resolveVariantColor} from "./variantColor";
+const colorTitle="Tênis Adidas Adizero Evo SL Masculino";
+const colorSku="FBA-83DK-026-39";
+const colorTarget="https://www.netshoes.com.br/p/tenis-adidas-adizero-evo-sl-masculino-preto%2Bbranco-FBA-83DK-026";
+const trackedColor=(url:string)=>"https://click.linksynergy.com/link?id=AbCdEf12345&offerid=123.456&type=15&murl="+encodeURIComponent(url);
+test("explicit color suffix belongs to the exact Netshoes SKU group, without visiting the link",()=>{
+ const color=netshoesUrlColor(colorTitle,colorSku,trackedColor(colorTarget));
+ assert.equal(color?.toLowerCase(),"preto + branco");
+ assert.equal(netshoesUrlColor(colorTitle,colorSku,trackedColor(colorTarget+"-39")),color);
+ for(const target of [
+  colorTarget.replace("026","027"), colorTarget+"-40",
+  colorTarget.replace("adizero-evo-sl","ultraboost"),
+  colorTarget.replace("preto%2Bbranco","great-model"), colorTarget.replace("-preto%2Bbranco",""),
+  colorTarget.replace("www.netshoes.com.br","www.netshoes.com.br.evil.example"),
+ ])assert.equal(netshoesUrlColor(colorTitle,colorSku,trackedColor(target)),null,target);
+ // A color-like word inside a model name is not a separate color suffix.
+ assert.equal(netshoesUrlColor(colorTitle+" Preto Branco",colorSku,trackedColor(colorTarget)),null);
+ assert.equal(netshoesUrlColor(colorTitle,colorSku,"https://evil.example/"),null);
+});
+test("declared variant color wins for every provider; missing evidence remains missing",()=>{
+ const input={provider:"rakuten",merchantKey:"43984",merchant:"Netshoes",name:colorTitle,sku:colorSku,link:trackedColor(colorTarget),declared:null};
+ const inferred=resolveVariantColor(input);
+ assert.equal(inferred.origin,"NETSHOES_VARIANT_URL");
+ assert.equal(inferred.color.raw?.toLowerCase(),"preto + branco");
+ assert.ok(inferred.color.taxonomy.projectionEligible);
+ for(const merchant of ["Netshoes","Dafiti BR","Loja futura"]){
+  const v=resolveVariantColor({...input,merchant,declared:"Rosa"});
+  assert.equal(v.origin,"SUPPLIER_ATTRIBUTE");assert.equal(v.color.raw,"Rosa");
+ }
+ assert.equal(resolveVariantColor({...input,provider:"awin",merchant:"Outra loja"}).color.raw,null);
+ assert.equal(resolveVariantColor({...input,merchantKey:"99999"}).color.raw,null);
+});
+test("exact offer color and size use the same source row and retain their own price and link",async()=>{
+ const row={provider:"rakuten",merchant_key:"43984",merchant:"Netshoes",product_id:"p",variant_key:"v",offer_key:"o",sku:colorSku,gtin:"00000000000001",
+  product_name:colorTitle,brand_raw:"Adidas",audience_normalized:"MASCULINO",gender_normalized:"MASCULINO",age_group_normalized:"ADULTO",
+  universe:"SNEAKER_CONFIRMED",style:"PERFORMANCE",activities:["RUNNING"],size:null,colour:null,currency:"BRL",current_price:"295.77",original_price:null,savings_percent:null,in_stock:true,is_for_sale:true,last_seen_at:new Date(prior),affiliate_url:trackedColor(colorTarget)};
+ const other={...row,variant_key:"v2",offer_key:"o2",sku:"FBA-83DK-027-40",current_price:"299.99"};
+ const result=await readVariantPrices({query:async()=>({rows:[row,other]})},at);
+ assert.equal(result.rejected,0);
+ assert.equal(result.offers[0].color?.toLowerCase(),"preto + branco");assert.equal(result.offers[0].size,39);
+ assert.equal(result.offers[0].priceCents,29577);assert.equal(result.offers[0].affiliateUrl,row.affiliate_url);
+ assert.equal(result.offers[0].colorOrigin,"NETSHOES_VARIANT_URL");
+ assert.equal(result.observations[0].color?.toLowerCase(),"preto + branco");
+ assert.equal(result.offers[1].color,null);assert.equal(result.offers[1].size,40);
+ assert.equal(result.offers[1].priceCents,29999);
+});

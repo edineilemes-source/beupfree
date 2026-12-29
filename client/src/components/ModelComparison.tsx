@@ -46,6 +46,7 @@ export function StorePrice({option}:{option:CatalogModelOption}){
    {hasKnownGroup?<VariantSummary variants={groups} compact/>:<p className="break-words text-muted-foreground">{variant}</p>}
   </div>}
   <StoreOfferButton option={option} showVariant/>
+  {option.colorOrigin==="NETSHOES_VARIANT_URL"&&<p className="text-xs text-muted-foreground">Cor identificada no link da loja.</p>}
   {option.size!==null&&option.sizeOrigin==="NETSHOES_SKU_INFERRED"&&<p className="text-xs text-muted-foreground">Numeração identificada pelo SKU.</p>}
   {hasKnownGroup&&!variant&&<p className="text-xs text-muted-foreground">Confira a variante do link na loja.</p>}
  </section>;
@@ -65,7 +66,7 @@ function PriceGroup({group,modelId,filterQuery}:{group:CatalogModelPriceGroup;mo
   <Button type="button" size="sm" variant="outline" className="w-full" onClick={()=>setOpen(!open)}>{open?"Ocultar opções":"Escolher cor e numeração"} ({group.offerCount})</Button>
   {open&&<div className="space-y-1">{data.isPending&&<p role="status" className="text-xs">Carregando variantes…</p>}{data.isError&&<p role="alert" className="text-xs">Não foi possível carregar. <Button variant="ghost" onClick={()=>data.refetch()}>Tentar novamente</Button></p>}
    {data.data&&<><div className="max-h-56 overflow-y-auto divide-y divide-border">{data.data.options.map(o=>{
-    return <div key={o.sourceProductId+":"+o.offer.id} className="space-y-2 py-2"><div className="text-xs"><p>{variantLabel(o.color,o.size)||"Confira a variante na loja"}</p>{Number(o.offer.discountPercent)>0&&o.offer.originalPrice&&<p className="text-muted-foreground"><s>{money(o.offer.originalPrice)}</s> <span className="text-red-600">-{o.offer.discountPercent}%</span></p>}{o.history&&<p className="text-muted-foreground">Mín. observado em {o.history.windowDays} dias: {money(String(o.history.minimumCents/100))}</p>}</div><StoreOfferButton option={o}/></div>
+    return <div key={o.sourceProductId+":"+o.offer.id} className="space-y-2 py-2"><div className="text-xs"><p>{variantLabel(o.color,o.size)||"Confira a variante na loja"}</p>{o.colorOrigin==="NETSHOES_VARIANT_URL"&&<p className="text-muted-foreground">Cor identificada no link da loja.</p>}{Number(o.offer.discountPercent)>0&&o.offer.originalPrice&&<p className="text-muted-foreground"><s>{money(o.offer.originalPrice)}</s> <span className="text-red-600">-{o.offer.discountPercent}%</span></p>}{o.history&&<p className="text-muted-foreground">Mín. observado em {o.history.windowDays} dias: {money(String(o.history.minimumCents/100))}</p>}</div><StoreOfferButton option={o}/></div>
    })}</div>{data.data.total>data.data.pageSize&&<div className="flex items-center justify-between gap-2"><Button variant="outline" size="sm" disabled={page===1} onClick={()=>setPage(p=>p-1)}>Anterior</Button><span className="text-xs">Página {page}</span><Button variant="outline" size="sm" disabled={page*data.data.pageSize>=data.data.total} onClick={()=>setPage(p=>p+1)}>Próxima</Button></div>}</>}
   </div>}
  </div>

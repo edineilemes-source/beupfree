@@ -7,7 +7,7 @@ import {evaluateCommercialPrice} from "../integrations/awin/operationalCatalog";
 export type ModelOffer = V3Input & {
  provider:string; merchantKey:string; productKey:string; variantKey:string; offerKey:string; offerId?:string; productId?:string;
  gender:Gender|null; ageGroup:AgeGroup|null;
- sourceImage?:string|null; affiliateUrl?:string|null; sourceUpdatedAt?:string|null; sizeOrigin?:string|null; audience?:string|null; colorFamilyIds?:string[]; supplierGroup?:string|null; gtin?:string|null; sku?:string|null;
+ sourceImage?:string|null; affiliateUrl?:string|null; sourceUpdatedAt?:string|null; sizeOrigin?:string|null; colorOrigin?:string|null; audience?:string|null; colorFamilyIds?:string[]; supplierGroup?:string|null; gtin?:string|null; sku?:string|null;
  size:number|null; color:string|null;
  priceCents:number; previousCents:number|null; advertisedDiscount:number|null;
  currency:string; available:boolean;
