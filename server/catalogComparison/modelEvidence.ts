@@ -245,7 +245,7 @@ function catalogTitleKey(i:Input){
   if(w==="adulto"&&o.ageGroup!=="ADULTO")return null;
   if(presentation.has(w)||allowedSport.has(w))continue;
   if(w.split("-").every(x=>sourceColors.has(x)))continue;
-  if(at===expected.length&&/^\\d{2}$/.test(w)&&[...(o.titleSizes??[]),...(o.size===null?[]:[String(o.size)])].includes(w)&&(["tam","tamanho","numero"].includes(words[n-1]??"")||expected.some(x=>/\\d/.test(x))))continue;
+  if(at===expected.length&&/^\d{2}$/.test(w)&&[...(o.titleSizes??[]),...(o.size===null?[]:[String(o.size)])].includes(w)&&(["tam","tamanho","numero"].includes(words[n-1]??"")||expected.some(x=>/\d/.test(x))))continue;
   // Do not erase TR, GTX, TF/TT, FG/AG, IC/IN, versions, edition names,
   // arbitrary adjectives, or unconfirmed numeric suffixes.
   return null;
