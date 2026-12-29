@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {modelIdentity,offerIdentity,type ModelOffer,type ModelIdentity} from "./modelCards";
+import {modelIdentity,offerIdentity,withProductTitleEvidence,type ModelOffer,type ModelIdentity} from "./modelCards";
 import {assignEvidenceModels,assignCandidateEvidence,assignExactCompilerModels,assignReviewedCatalogTitles,assignRepeatedSupplierTitles} from "./modelEvidence";
 import {findSelectedBrandFromField} from "../../shared/product-knowledge/brand-policy";
 import {DEMOGRAPHIC_TAXONOMY_VERSION} from "../../shared/demographicTaxonomy";
@@ -35,6 +35,7 @@ export function assignNetshoesGroups(offers:ModelOffer[]){
 }
 type Memberships=Map<string,{id:string;canonicalName:string}>;
 export function buildModelIndex(offers:ModelOffer[],memberships:Memberships,onCandidateValidation?:(result:ReturnType<typeof assignCandidateEvidence>)=>void){
+ offers=withProductTitleEvidence(offers);
  assignNetshoesGroups(offers);
  const identities=new Map<string,ReturnType<typeof modelIdentity>>(),seen=new Set<string>();
  const inputs:{offer:ModelOffer;identity:ModelIdentity;brand:string}[]=[];
@@ -43,7 +44,7 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships,onCa
   if(!brand||!o.available||!o.offerId||!o.productId)continue;
   const id=offerIdentity(o);if(seen.has(id))throw Error("MODEL_INDEX_DUPLICATE_OFFER");seen.add(id);
   o.verifiedMaster=memberships.get(JSON.stringify([o.provider,o.merchantKey,o.productId]));
-  const cacheKey=JSON.stringify([o.name,o.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.sizes,o.colors,o.merchant,o.verifiedMaster,o.provider,o.merchantKey,o.supplierGroup??o.productKey]);
+  const cacheKey=JSON.stringify([o.name,o.brand,o.gender,o.ageGroup,o.universe,o.style,o.activities,o.sizes,o.colors,o.titleSizes,o.titleColors,o.merchant,o.verifiedMaster,o.provider,o.merchantKey,o.supplierGroup??o.productKey]);
   let identity=identities.get(cacheKey);if(!identity){identity=modelIdentity(o);identities.set(cacheKey,identity)}
   inputs.push({offer:o,identity,brand});
  }
@@ -54,7 +55,7 @@ export function buildModelIndex(offers:ModelOffer[],memberships:Memberships,onCa
  assignRepeatedSupplierTitles(inputs);
  const rows=[];
  for(const {offer:o,identity,brand} of inputs){
-  const modelId=hash(identity.key),name=identity.evidence==="SOURCE_ONLY"?identity.name:identity.name+(o.gender==="FEMININO"?" Feminino":o.gender==="MASCULINO"?" Masculino":" Unissex")+(o.ageGroup==="INFANTIL"?" Infantil":o.ageGroup==="BEBE"?" Bebê":"");
+  const modelId=hash(identity.key),name=identity.evidence==="SOURCE_ONLY"?identity.name:identity.name+(o.gender==="FEMININO"?" Feminino":o.gender==="MASCULINO"?" Masculino":o.gender==="UNISSEX"?" Unissex":"")+(o.ageGroup==="INFANTIL"?" Infantil":o.ageGroup==="BEBE"?" Bebê":"");
   // Keep selected variant's image where available; default image is the source product's image.
   const payload={product_id:o.productId,representative_offer_id:o.offerId,product_name:name,brand_raw:brand,brand_normalized:brand.toLowerCase(),
    merchant_name:o.merchant,gender_normalized:o.gender,age_group_normalized:o.ageGroup,
