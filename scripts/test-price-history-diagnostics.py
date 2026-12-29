@@ -29,6 +29,33 @@ class DiagnosticTests(unittest.TestCase):
   blocked=self.provision["failure"](RuntimeError("PRICE_HISTORY_DISK_RESERVE"))
   self.assertEqual(blocked["code"],"PRICE_HISTORY_DISK_RESERVE")
   self.assertEqual(self.provision["failure"](RuntimeError("example-token"))["code"],"UNCLASSIFIED")
+ def test_retention_protects_receipt_and_rejects_invalid_id(self):
+  root=pathlib.Path(self.tmp.name)/".local/state/uppulse-bridge"
+  root.mkdir(parents=True)
+  receipt=root/"model-index-receipt.json"
+  data={"status":"PRIVATE_HISTORY_CAPTURED","missingProducts":0,"modelIndex":{"snapshotId":"a"*64}}
+  receipt.write_text(json.dumps(data));receipt.chmod(0o600)
+  with patch("pathlib.Path.home",return_value=pathlib.Path(self.tmp.name)):
+   self.assertEqual(self.provision["protected_snapshots"](),["a"*64])
+   data["modelIndex"]["snapshotId"]="not-a-hash";receipt.write_text(json.dumps(data))
+   with self.assertRaisesRegex(RuntimeError,"MODEL_RETENTION_PROTECTION"):self.provision["protected_snapshots"]()
+ def test_retention_uses_only_guarded_model_relation(self):
+  maintain=self.provision["maintain_index"]
+  calls=[]
+  def sql(query,timeout=60):
+   calls.append(query)
+   if "prune_snapshots" in query:return '{"removedSnapshots":2,"removedOffers":100}'
+   if "sum(pg_column_size" in query:return "100000000"
+   if "pg_total_relation_size" in query:return "2000000000"
+   return ""
+  with patch.dict(maintain.__globals__,{"free_bytes":lambda:2*1024**3,"protected_snapshots":lambda:["a"*64]}):
+   self.assertEqual(maintain(sql)["removedSnapshots"],2)
+  self.assertTrue(any("VACUUM FULL uppulse_model_index.offers" in q for q in calls))
+  self.assertTrue(all("uppulse_price_history" not in q for q in calls))
+  calls.clear()
+  with patch.dict(maintain.__globals__,{"free_bytes":lambda:280*1024**2,"protected_snapshots":lambda:["a"*64]}):
+   maintain(sql)
+  self.assertFalse(any("VACUUM FULL" in q for q in calls))
  def test_multistore_node_arguments(self):
   query="-- a comment\nSELECT 1"
   snapshot="a"*64
