@@ -110,6 +110,11 @@ class LifecycleTests(unittest.TestCase):
         result=self.run_hook()
         self.assertEqual(result.returncode,2)
         self.assertNotIn("UPPULSE_AUTOSTART_BRIDGE_REQUESTED",result.stdout)
+    def test_shell_scripts_parse(self):
+        root=pathlib.Path(__file__).resolve().parent
+        for name in ("uppulse_bridge_post_start.sh","uppulse_bridge_ensure.sh","uppulse_enable_editor_autostart.sh"):
+            result=subprocess.run(["bash","-n",str(root/name)],capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
     def test_canonical_lifecycle_and_only_private_preview_port(self):
         root=pathlib.Path(__file__).resolve().parent.parent
         conf=json.loads((root/".devcontainer/devcontainer.json").read_text())
